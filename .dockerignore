@@ -1,0 +1,21 @@
+# Secrets must arrive as host-configured env vars, never baked into a layer.
+.env
+.env.backup*
+
+.venv/
+**/__pycache__/
+**/*.pyc
+
+frontend/node_modules/
+frontend/dist/
+
+# Mutable state: a deployment starts with its own empty database rather
+# than inheriting local development users, chats and memories.
+guc_friend.db
+
+.git/
+.pytest_cache/
+backend/evaluations/
+knowledge_archive/
+docs/
+*.md

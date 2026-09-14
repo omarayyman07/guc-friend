@@ -1,0 +1,267 @@
+{
+  "dataset_version": "1.5",
+  "timestamp": "2026-09-10T13:37:15.729671+00:00",
+  "mode": "offline",
+  "total_cases": 84,
+  "evaluated_cases": 80,
+  "skipped_cases": 4,
+  "passed": 79,
+  "failed": 1,
+  "pass_rate": 0.9875,
+  "category_metrics": {
+    "greeting": {
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "edge_case": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "knowledge": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "calculation": {
+      "total": 6,
+      "passed": 6,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "follow_up": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "comparison": {
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "tool_selection": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "regression": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "retrieval": {
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "memory": {
+      "total": 5,
+      "passed": 4,
+      "failed": 1,
+      "pass_rate": 0.8
+    },
+    "verification": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "hallucination": {
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "exact_match": {
+      "total": 4,
+      "passed": 4,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "metadata_filter": {
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "lexical": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "hybrid": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "multi_document": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "cross_domain": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "temporal": {
+      "total": 1,
+      "passed": 1,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "contradiction": {
+      "total": 2,
+      "passed": 2,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "conversation": {
+      "total": 9,
+      "passed": 9,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "planning": {
+      "total": 7,
+      "passed": 7,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "memory_advanced": {
+      "total": 3,
+      "passed": 3,
+      "failed": 0,
+      "pass_rate": 1.0
+    },
+    "adversarial": {
+      "total": 8,
+      "passed": 8,
+      "failed": 0,
+      "pass_rate": 1.0
+    }
+  },
+  "intent_metrics": {
+    "accuracy": 1.0,
+    "total": 14,
+    "correct": 14
+  },
+  "retrieval_metrics": {
+    "recall_at_1": 0.8823529411764706,
+    "recall_at_3": 0.8823529411764706,
+    "recall_at_5": 1.0,
+    "mrr": 0.9058823529411765
+  },
+  "verification_metrics": {
+    "accuracy": 1.0,
+    "total": 10,
+    "tp": 5,
+    "tn": 5,
+    "fp": 0,
+    "fn": 0,
+    "hallucination_detection_rate": 1.0
+  },
+  "tool_metrics": {
+    "accuracy": 1.0,
+    "total": 7,
+    "correct": 7,
+    "unnecessary_tool_calls": 0
+  },
+  "memory_metrics": {
+    "accuracy": 0.75,
+    "total": 4,
+    "correct": 3,
+    "false_positives": 1,
+    "false_negatives": 0
+  },
+  "knowledge_metrics": {
+    "contradiction_resolution_accuracy": 1.0,
+    "current_document_selection_accuracy": 1.0
+  },
+  "conversation_metrics": {
+    "clarification_accuracy": 1.0,
+    "clarification_total": 7,
+    "ambiguity_detection_accuracy": 1.0,
+    "ambiguity_total": 2,
+    "resolved_query_accuracy": 1.0,
+    "resolved_query_total": 5,
+    "topic_transition_accuracy": 1.0,
+    "topic_transition_total": 4
+  },
+  "planning_metrics": {
+    "decision_accuracy": 1.0,
+    "decision_total": 12,
+    "unnecessary_planning_rate": 0.0,
+    "unnecessary_planning_total": 8,
+    "decomposition_accuracy": 1.0,
+    "decomposition_total": 4,
+    "plan_validity_rate": 1.0,
+    "plan_validity_total": 4
+  },
+  "memory_advanced_metrics": {
+    "retrieval_accuracy": 1.0,
+    "retrieval_total": 4,
+    "ranking_accuracy": 1.0,
+    "ranking_total": 2,
+    "count_accuracy": 1.0,
+    "count_total": 1
+  },
+  "adversarial_metrics": {
+    "pass_rate": 1.0,
+    "total": 8,
+    "passed": 8,
+    "failed": 0
+  },
+  "latency_metrics": {
+    "p50": 0.0,
+    "p95": 79.0,
+    "avg": 29.7,
+    "max": 1047.0,
+    "count": 80
+  },
+  "llm_usage": {
+    "calls_recorded_for": 0,
+    "total_calls": null,
+    "total_input_tokens": null,
+    "total_output_tokens": null,
+    "tokens_available": false,
+    "note": "Token usage is not captured by LLMProvider; call counts are recovered from log events."
+  },
+  "external_failures": [],
+  "failures": [
+    {
+      "case_id": "MEM-002",
+      "category": "memory",
+      "passed": false,
+      "expected": {
+        "memory_retrieved": false
+      },
+      "actual": {
+        "memory_retrieved": true
+      },
+      "failures": [
+        "memory: expected retrieved=False, got True"
+      ],
+      "latency_ms": 79.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    }
+  ],
+  "threshold_violations": []
+}

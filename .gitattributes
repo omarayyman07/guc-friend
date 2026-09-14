@@ -1,0 +1,6 @@
+# Hugging Face (and GitHub) reject or warn on plain-git files over
+# ~10MB. The vector store's two large binaries go through Git LFS so
+# the knowledge base can ship inside the deployed image.
+*.sqlite3 filter=lfs diff=lfs merge=lfs -text
+*.bin filter=lfs diff=lfs merge=lfs -text
+knowledge_index.db filter=lfs diff=lfs merge=lfs -text

@@ -1,0 +1,30 @@
+# Secrets. The wildcard matters: .env.backup-before-rerank-tuning holds
+# a real Groq API key and would otherwise be committed.
+.env
+.env.*
+!.env.example
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Data
+# chroma_db/ is intentionally NOT ignored: the deployed image bakes the
+# knowledge base in, which is what lets it survive a restart on a host
+# with no persistent disk. Its two large files go through Git LFS --
+# see .gitattributes.
+# guc_friend.db stays ignored: local accounts/chats/memories are yours,
+# and a deployment starts with its own empty database.
+guc_friend.db
+
+# Node
+node_modules/
+frontend/dist/
+
+# Original source documents. Already embedded into chroma_db/, so the
+# deployed app doesn't need them -- keeping 429 files out of the upload.
+knowledge_archive/
+
+# OS/editor
+.DS_Store

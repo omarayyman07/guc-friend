@@ -1,0 +1,34 @@
+[
+  {
+    "question": "What are we taking in Math 301?",
+    "expected_document": "MATH301_Winter2025"
+  },
+  {
+    "question": "What is the grading breakdown for Math 301?",
+    "expected_document": "MATH301_Winter2025"
+  },
+  {
+    "question": "What are the remarking regulations?",
+    "expected_document": "Remarking regulations (2).pdf"
+  },
+  {
+    "question": "How much does a remark cost?",
+    "expected_document": "Remarking regulations (2).pdf"
+  },
+  {
+    "question": "When are the makeup exams for Spring courses in September 2026?",
+    "expected_document": "Make up exams schedule for Spring courses_Sep 2026_V1.2.pdf"
+  },
+  {
+    "question": "When are the Architecture makeup exams?",
+    "expected_document": "Architecture Make up exam schedule for spring courses Sep 2026_1.1.pdf"
+  },
+  {
+    "question": "What is exercise 8-1 in the CSEN202 practice assignment?",
+    "expected_document": "(_CSEN202_) 3 - Practice Assignment 8 Solution (Assignment solution) (1).pdf"
+  },
+  {
+    "question": "What is question 1 in practice assignment 1?",
+    "expected_document": null
+  }
+]
