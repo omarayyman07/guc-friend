@@ -1,3 +1,20 @@
+---
+title: GUC Friend
+emoji: 🎓
+colorFrom: indigo
+colorTo: purple
+sdk: docker
+app_port: 7860
+pinned: false
+---
+
+<!-- The block above is Hugging Face Spaces configuration, not project
+     documentation. It is what tells the Space to run this repo's
+     Dockerfile (sdk: docker) on port 7860. Without it a Space falls
+     back to whatever SDK was picked in the web form -- "static" serves
+     plain files and cannot run Python at all. Leave it at the very top
+     of this file; it is ignored everywhere else. -->
+
 # GUC Friend
 
 An AI assistant for German University in Cairo (GUC) students. Ask a
