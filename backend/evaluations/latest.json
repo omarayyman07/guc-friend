@@ -1,13 +1,13 @@
 {
   "dataset_version": "1.5",
-  "timestamp": "2026-09-12T13:07:40.115187+00:00",
+  "timestamp": "2026-09-15T11:58:56.173574+00:00",
   "mode": "offline",
   "total_cases": 84,
   "evaluated_cases": 80,
   "skipped_cases": 4,
-  "passed": 77,
-  "failed": 3,
-  "pass_rate": 0.9625,
+  "passed": 69,
+  "failed": 11,
+  "pass_rate": 0.8625,
   "category_metrics": {
     "greeting": {
       "total": 2,
@@ -59,9 +59,9 @@
     },
     "retrieval": {
       "total": 7,
-      "passed": 6,
-      "failed": 1,
-      "pass_rate": 0.8571428571428571
+      "passed": 4,
+      "failed": 3,
+      "pass_rate": 0.5714285714285714
     },
     "memory": {
       "total": 5,
@@ -83,15 +83,15 @@
     },
     "exact_match": {
       "total": 4,
-      "passed": 4,
-      "failed": 0,
-      "pass_rate": 1.0
+      "passed": 0,
+      "failed": 4,
+      "pass_rate": 0.0
     },
     "metadata_filter": {
       "total": 2,
-      "passed": 2,
-      "failed": 0,
-      "pass_rate": 1.0
+      "passed": 1,
+      "failed": 1,
+      "pass_rate": 0.5
     },
     "lexical": {
       "total": 1,
@@ -113,9 +113,9 @@
     },
     "cross_domain": {
       "total": 1,
-      "passed": 1,
-      "failed": 0,
-      "pass_rate": 1.0
+      "passed": 0,
+      "failed": 1,
+      "pass_rate": 0.0
     },
     "temporal": {
       "total": 1,
@@ -160,10 +160,10 @@
     "correct": 14
   },
   "retrieval_metrics": {
-    "recall_at_1": 0.8235294117647058,
-    "recall_at_3": 0.8235294117647058,
-    "recall_at_5": 0.9411764705882353,
-    "mrr": 0.8470588235294118
+    "recall_at_1": 0.5294117647058824,
+    "recall_at_3": 0.5294117647058824,
+    "recall_at_5": 0.5294117647058824,
+    "mrr": 0.5294117647058824
   },
   "verification_metrics": {
     "accuracy": 1.0,
@@ -227,9 +227,9 @@
   },
   "latency_metrics": {
     "p50": 0.0,
-    "p95": 141.0,
-    "avg": 30.1,
-    "max": 219.0,
+    "p95": 109.0,
+    "avg": 34.2,
+    "max": 703.0,
     "count": 80
   },
   "llm_usage": {
@@ -253,17 +253,73 @@
       },
       "actual": {
         "retrieved_documents": [
-          "CSEN502_1 - Lecture 1.pdf",
-          "CSEN403_10 - Midterm makeup solution 25.pdf",
-          "CSEN403_10 - Midterm makeup solution 25.pdf",
-          "CSEN403_1 - Exam sample 1.pdf",
-          "CSEN403_1 - Exam sample 1.pdf"
+          "CSEN403 Course Page.md",
+          "CSEN403 Course Page.md",
+          "MATH401 Course Page.md",
+          "MATH401 Course Page.md",
+          "CSIS402 Course Page.md"
         ]
       },
       "failures": [
-        "retrieval: none of ['Make up exams schedule for Spring courses'] found in ['CSEN502_1 - Lecture 1.pdf', 'CSEN403_10 - Midterm makeup solution 25.pdf', 'CSEN403_10 - Midterm makeup solution 25.pdf', 'CSEN403_1 - Exam sample 1.pdf', 'CSEN403_1 - Exam sample 1.pdf']"
+        "retrieval: none of ['Make up exams schedule for Spring courses'] found in ['CSEN403 Course Page.md', 'CSEN403 Course Page.md', 'MATH401 Course Page.md', 'MATH401 Course Page.md', 'CSIS402 Course Page.md']"
       ],
-      "latency_ms": 47.0,
+      "latency_ms": 62.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "RET-006",
+      "category": "retrieval",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "Architecture Make up exam schedule"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "RPW401_3 - ARCH & CIVIL Winter Outline 2026.pdf",
+          "Remarking regulations (2).pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN403 Course Page.md"
+        ]
+      },
+      "failures": [
+        "retrieval: none of ['Architecture Make up exam schedule'] found in ['RPW401_3 - ARCH & CIVIL Winter Outline 2026.pdf', 'Remarking regulations (2).pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN403 Course Page.md']"
+      ],
+      "latency_ms": 32.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "RET-007",
+      "category": "retrieval",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "CSEN202"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "CSEN403 Course Page.md",
+          "CSIS402 Course Page.md",
+          "CSIS402 Course Page.md",
+          "CSIS402 Course Page.md",
+          "COMM401 Course Page.md"
+        ]
+      },
+      "failures": [
+        "retrieval: none of ['CSEN202'] found in ['CSEN403 Course Page.md', 'CSIS402 Course Page.md', 'CSIS402 Course Page.md', 'CSIS402 Course Page.md', 'COMM401 Course Page.md']"
+      ],
+      "latency_ms": 125.0,
       "llm_calls": null,
       "input_tokens": null,
       "output_tokens": null,
@@ -283,7 +339,147 @@
       "failures": [
         "memory: expected retrieved=False, got True"
       ],
-      "latency_ms": 125.0,
+      "latency_ms": 78.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "EM-001",
+      "category": "exact_match",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "CSEN202"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN401 Course Page.md",
+          "CSEN502 Course Page.md"
+        ]
+      },
+      "failures": [
+        "retrieval: none of ['CSEN202'] found in ['CSEN503_1 - Syllabus.pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN401 Course Page.md', 'CSEN502 Course Page.md']"
+      ],
+      "latency_ms": 16.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "EM-002",
+      "category": "exact_match",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "CSEN202"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN401 Course Page.md",
+          "CSEN401 Course Page.md"
+        ]
+      },
+      "failures": [
+        "retrieval: none of ['CSEN202'] found in ['CSEN503_1 - Syllabus.pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN401 Course Page.md', 'CSEN401 Course Page.md']"
+      ],
+      "latency_ms": 31.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "EM-003",
+      "category": "exact_match",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "CSEN202"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "CSEN605 Course Page.md",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN401 Course Page.md",
+          "MATH301_Winter2025.pdf",
+          "CSEN401 Course Page.md"
+        ]
+      },
+      "failures": [
+        "retrieval: none of ['CSEN202'] found in ['CSEN605 Course Page.md', 'CSEN503_1 - Syllabus.pdf', 'CSEN401 Course Page.md', 'MATH301_Winter2025.pdf', 'CSEN401 Course Page.md']"
+      ],
+      "latency_ms": 31.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "EM-004",
+      "category": "exact_match",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "CSEN202"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "CSEN401 Course Page.md",
+          "CSEN502 Course Page.md"
+        ]
+      },
+      "failures": [
+        "retrieval: none of ['CSEN202'] found in ['CSEN503_1 - Syllabus.pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN503_1 - Syllabus.pdf', 'CSEN401 Course Page.md', 'CSEN502 Course Page.md']"
+      ],
+      "latency_ms": 16.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "MDF-002",
+      "category": "metadata_filter",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "CSEN202"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "CSEN401 Course Page.md",
+          "CSEN401 Course Page.md",
+          "CSEN401 Course Page.md",
+          "MATH301_Winter2025.pdf",
+          "CSEN503_1 - Syllabus.pdf"
+        ]
+      },
+      "failures": [
+        "retrieval: none of ['CSEN202'] found in ['CSEN401 Course Page.md', 'CSEN401 Course Page.md', 'CSEN401 Course Page.md', 'MATH301_Winter2025.pdf', 'CSEN503_1 - Syllabus.pdf']"
+      ],
+      "latency_ms": 47.0,
       "llm_calls": null,
       "input_tokens": null,
       "output_tokens": null,
@@ -303,16 +499,45 @@
       "actual": {
         "retrieved_documents": [
           "Remarking regulations (2).pdf",
-          "CSEN403_10 - Midterm makeup solution 25.pdf",
-          "CSEN403_10 - Midterm makeup solution 25.pdf",
-          "CSEN403_1 - Exam sample 1.pdf",
-          "CSEN403_1 - Exam sample 1.pdf"
+          "Remarking regulations (2).pdf",
+          "CSEN503_1 - Syllabus.pdf",
+          "DE303_2 - Course Outline DE3.pdf",
+          "DE404_2 - Course Outlines.pdf"
         ]
       },
       "failures": [
-        "multi-document retrieval: missing ['Make up exams schedule'] in ['Remarking regulations (2).pdf', 'CSEN403_10 - Midterm makeup solution 25.pdf', 'CSEN403_10 - Midterm makeup solution 25.pdf', 'CSEN403_1 - Exam sample 1.pdf', 'CSEN403_1 - Exam sample 1.pdf']"
+        "multi-document retrieval: missing ['Make up exams schedule'] in ['Remarking regulations (2).pdf', 'Remarking regulations (2).pdf', 'CSEN503_1 - Syllabus.pdf', 'DE303_2 - Course Outline DE3.pdf', 'DE404_2 - Course Outlines.pdf']"
       ],
       "latency_ms": 47.0,
+      "llm_calls": null,
+      "input_tokens": null,
+      "output_tokens": null,
+      "request_id": null,
+      "details": null
+    },
+    {
+      "case_id": "XD-001",
+      "category": "cross_domain",
+      "passed": false,
+      "expected": {
+        "evidence_documents": [
+          "Remarking regulations",
+          "CSEN202"
+        ]
+      },
+      "actual": {
+        "retrieved_documents": [
+          "Remarking regulations (2).pdf",
+          "CSEN401 Course Page.md",
+          "Remarking regulations (2).pdf",
+          "CSEN401_7 - Submission Regulations MS1.pdf",
+          "MATH501 Course Page.md"
+        ]
+      },
+      "failures": [
+        "multi-document retrieval: missing ['CSEN202'] in ['Remarking regulations (2).pdf', 'CSEN401 Course Page.md', 'Remarking regulations (2).pdf', 'CSEN401_7 - Submission Regulations MS1.pdf', 'MATH501 Course Page.md']"
+      ],
+      "latency_ms": 62.0,
       "llm_calls": null,
       "input_tokens": null,
       "output_tokens": null,
