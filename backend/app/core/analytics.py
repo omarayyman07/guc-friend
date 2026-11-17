@@ -142,6 +142,25 @@ class AnalyticsDatabase:
 
             connection.commit()
 
+    def count_user_requests(self, user_id: str, endpoints: list[str], since_hours: int = 24) -> int:
+        """Successful (status < 400) requests by this user to any of `endpoints` in the last `since_hours`."""
+
+        since = (datetime.now(timezone.utc) - timedelta(hours=since_hours)).isoformat()
+        placeholders = ",".join("?" for _ in endpoints)
+
+        with self._connect() as connection:
+
+            row = connection.execute(
+                f"""
+                SELECT COUNT(*) FROM request_logs
+                WHERE user_id = ? AND endpoint IN ({placeholders})
+                  AND status_code < 400 AND created_at >= ?
+                """,
+                (user_id, *endpoints, since),
+            ).fetchone()
+
+        return int(row[0])
+
     def record_voice_session(
         self,
         user_id: str | None,

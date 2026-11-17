@@ -104,3 +104,82 @@ def test_auth_tier_dependency_returns_429_before_checking_credentials():
         assert second.status_code == 429
     finally:
         app_main.app.dependency_overrides.pop(get_rate_limiter, None)
+
+
+# --- Daily per-user question quota (DAILY_QUESTION_LIMIT_PER_USER) ---------
+#
+# Enforced by the enforce_daily_question_limit dependency, which counts the
+# user's successful /ask + /ask/stream rows in request_logs over a rolling
+# 24h window. These tests point it at a temp AnalyticsDatabase and never let
+# a request reach the orchestrator (the 429 fires first), so no Groq calls.
+
+import sqlite3
+import uuid
+from datetime import datetime, timedelta, timezone
+
+import pytest
+
+from app.core.analytics import AnalyticsDatabase
+from tests.conftest import TEST_USER, TEST_USER_ID
+
+
+def _log(db: AnalyticsDatabase, user_id: str, endpoint: str = "/ask", status: int = 200, hours_ago: float = 0):
+    db.record_request(request_id=str(uuid.uuid4()), endpoint=endpoint, method="POST",
+                      status_code=status, latency_ms=10, user_id=user_id)
+    if hours_ago:
+        created = (datetime.now(timezone.utc) - timedelta(hours=hours_ago)).isoformat()
+        with sqlite3.connect(str(db.db_path)) as conn:
+            conn.execute("UPDATE request_logs SET created_at = ? WHERE rowid = (SELECT MAX(rowid) FROM request_logs)", (created,))
+
+
+@pytest.fixture
+def temp_analytics(tmp_path, monkeypatch):
+    db = AnalyticsDatabase(db_path=tmp_path / "analytics.db")
+    monkeypatch.setattr(app_main, "analytics_database", db)
+    return db
+
+
+def test_count_user_requests_only_counts_recent_successful_ask_calls_for_that_user(tmp_path):
+    db = AnalyticsDatabase(db_path=tmp_path / "analytics.db")
+
+    _log(db, "user-a", "/ask")
+    _log(db, "user-a", "/ask/stream")
+    _log(db, "user-a", "/ask", status=500)        # failed: not counted
+    _log(db, "user-a", "/ask", status=429)        # refused: not counted
+    _log(db, "user-a", "/chats")                  # not a question
+    _log(db, "user-a", "/ask", hours_ago=25)      # outside the 24h window
+    _log(db, "user-b", "/ask")                    # someone else
+
+    assert db.count_user_requests("user-a", ["/ask", "/ask/stream"], since_hours=24) == 2
+    assert db.count_user_requests("user-b", ["/ask", "/ask/stream"], since_hours=24) == 1
+
+
+def test_daily_quota_returns_429_with_a_clear_message_once_reached(temp_analytics, monkeypatch):
+    monkeypatch.setattr(app_main, "DAILY_QUESTION_LIMIT_PER_USER", 2)
+    _log(temp_analytics, TEST_USER_ID, "/ask")
+    _log(temp_analytics, TEST_USER_ID, "/ask/stream")
+
+    for path in ("/ask", "/ask/stream"):
+        response = client.post(path, json={"question": "What is MATH 301?", "history": []})
+        assert response.status_code == 429
+        message = response.json()["error"]["message"]
+        assert "limit of 2 questions in 24 hours" in message
+        assert "chats are saved" in message
+
+
+def test_daily_quota_allows_users_under_the_limit(temp_analytics, monkeypatch):
+    monkeypatch.setattr(app_main, "DAILY_QUESTION_LIMIT_PER_USER", 2)
+    _log(temp_analytics, TEST_USER_ID, "/ask")
+    _log(temp_analytics, "another-user", "/ask")
+    _log(temp_analytics, "another-user", "/ask")
+
+    # One question used of two: the dependency lets the request through.
+    assert app_main.enforce_daily_question_limit(TEST_USER) is None
+
+
+def test_daily_quota_is_off_when_limit_is_zero(temp_analytics, monkeypatch):
+    monkeypatch.setattr(app_main, "DAILY_QUESTION_LIMIT_PER_USER", 0)
+    for _ in range(50):
+        _log(temp_analytics, TEST_USER_ID, "/ask")
+
+    assert app_main.enforce_daily_question_limit(TEST_USER) is None

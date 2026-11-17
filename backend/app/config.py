@@ -201,6 +201,14 @@ RATE_LIMIT_AUTH_PER_MINUTE = int(os.getenv("RATE_LIMIT_AUTH_PER_MINUTE", "10"))
 RATE_LIMIT_API_PER_MINUTE = int(os.getenv("RATE_LIMIT_API_PER_MINUTE", "120"))
 RATE_LIMIT_AI_PER_MINUTE = int(os.getenv("RATE_LIMIT_AI_PER_MINUTE", "20"))
 
+# Daily question quota per user: the per-minute caps above stop bursts but
+# not total daily volume, which is what exhausts a shared Groq quota once
+# the app is public. Counts a user's successful /ask + /ask/stream requests
+# over a rolling 24h window from request_logs (persistent, so a restart
+# doesn't reset anyone's count). 0 = unlimited -- the default, so local
+# dev and the test suite are unaffected; set it in production.
+DAILY_QUESTION_LIMIT_PER_USER = int(os.getenv("DAILY_QUESTION_LIMIT_PER_USER", "0"))
+
 # Knowledge engine (Phase 8): hybrid retrieval tuning. Kept to the small
 # set of knobs that actually change behavior -- see app/rag/retriever.py,
 # app/rag/fusion.py, app/rag/reranker.py.

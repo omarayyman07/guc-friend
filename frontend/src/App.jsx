@@ -103,7 +103,20 @@ function isNetworkFailure(error) {
   return error instanceof TypeError;
 }
 
+async function readServerErrorMessage(response) {
+  try {
+    const data = await response.json();
+    return typeof data?.error?.message === "string" ? data.error.message : null;
+  } catch {
+    return null;
+  }
+}
+
 function describeError(error) {
+  if (error.userMessage) {
+    return error.userMessage;
+  }
+
   if (error.name === "AbortError") {
     return "That took too long to respond. Please try again.";
   }
@@ -119,6 +132,7 @@ function describeError(error) {
 
     if (status === "404") return "That chat couldn't be found — it may have been deleted.";
     if (status === "400") return "That request wasn't valid. Please try rephrasing your question.";
+    if (status === "429") return "You're sending questions too quickly. Please wait a moment and try again.";
     if (status.startsWith("5")) return "The server ran into a problem generating a response. Please try again.";
 
     return `Something went wrong (HTTP ${status}). Please try again.`;
@@ -693,7 +707,13 @@ function App() {
       }
 
       if (!response.ok || !response.body) {
-        throw new Error(`HTTP ${response.status}`);
+        const error = new Error(`HTTP ${response.status}`);
+        // A 429 carries a specific, user-facing reason (per-minute vs
+        // daily limit) in our own sanitized error envelope -- show it.
+        if (response.status === 429) {
+          error.userMessage = await readServerErrorMessage(response);
+        }
+        throw error;
       }
 
       setBackendOnline(true);

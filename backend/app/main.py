@@ -16,6 +16,7 @@ from .auth.service import AuthService
 from .chat.service import ChatService
 from .config import (
     CORS_ALLOWED_ORIGINS,
+    DAILY_QUESTION_LIMIT_PER_USER,
     GROQ_API_KEY,
     MAX_HISTORY_MESSAGES,
     MAX_QUESTION_LENGTH,
@@ -173,6 +174,27 @@ analytics_database = AnalyticsDatabase()
 voice_service = VoiceService(groq_client=llm.client)
 
 print("Auth ready.")
+
+
+ASK_ENDPOINTS = ["/ask", "/ask/stream"]
+
+
+def enforce_daily_question_limit(current_user: UserPublic = Depends(get_current_user)):
+    """Per-user rolling-24h question cap (DAILY_QUESTION_LIMIT_PER_USER; 0 = off), counted from request_logs."""
+
+    if DAILY_QUESTION_LIMIT_PER_USER <= 0:
+        return
+
+    used = analytics_database.count_user_requests(current_user.id, ASK_ENDPOINTS, since_hours=24)
+
+    if used >= DAILY_QUESTION_LIMIT_PER_USER:
+        raise HTTPException(
+            status_code=429,
+            detail=(
+                f"You've reached the limit of {DAILY_QUESTION_LIMIT_PER_USER} questions in 24 hours. "
+                "Please try again later. Your chats are saved."
+            ),
+        )
 
 
 # Registration order matters here: Starlette applies the *most
@@ -474,6 +496,7 @@ def ask_question(
     background_tasks: BackgroundTasks,
     current_user: UserPublic = Depends(get_current_user),
     _rate_limit=Depends(rate_limit("ai")),
+    _daily_quota=Depends(enforce_daily_question_limit),
 ):
 
     request_id = http_request.state.request_id
@@ -509,6 +532,7 @@ def ask_question_stream(
     background_tasks: BackgroundTasks,
     current_user: UserPublic = Depends(get_current_user),
     _rate_limit=Depends(rate_limit("ai")),
+    _daily_quota=Depends(enforce_daily_question_limit),
 ):
 
     request_id = http_request.state.request_id

@@ -299,6 +299,32 @@ describe("App", () => {
     expect(screen.queryByText(/MATH301_Winter2025/)).not.toBeInTheDocument();
   });
 
+  it("shows the server's daily-limit message when a question is refused with 429", async () => {
+    const limitMessage =
+      "You've reached the limit of 30 questions in 24 hours. Please try again later. Your chats are saved.";
+
+    global.fetch = mockFetchRouter([
+      { method: "GET", match: (url) => url.endsWith("/health"), respond: () => jsonResponse({ status: "healthy" }) },
+      { method: "GET", match: (url) => url.endsWith("/chats"), respond: () => jsonResponse({ chats: [] }) },
+      {
+        method: "POST",
+        match: (url) => url.endsWith("/ask/stream"),
+        respond: () =>
+          jsonResponse({ error: { code: 429, message: limitMessage, request_id: "r1" } }, false, 429),
+      },
+    ]);
+
+    render(<App />);
+
+    const textarea = await screen.findByPlaceholderText("Ask GUC Friend...");
+
+    fireEvent.change(textarea, { target: { value: "What are we taking in Math 301?" } });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+
+    expect(await screen.findByText(limitMessage)).toBeInTheDocument();
+    expect(screen.queryByText(/HTTP 429/)).not.toBeInTheDocument();
+  });
+
   it("renders markdown formatting in the streamed answer", async () => {
     global.fetch = mockFetchRouter([
       { method: "GET", match: (url) => url.endsWith("/health"), respond: () => jsonResponse({ status: "healthy" }) },
