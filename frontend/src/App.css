@@ -3,71 +3,136 @@
 }
 
 /* ============================================================
-   GUC Friend -- "Academic minimal"
+   GUC Friend -- "Liquid glass"
 
-   Paper and ink. Flat surfaces, hairline rules, one restrained
-   accent used sparingly. No backdrop blur, no glow, no spring
-   easing, no gradient text. Structure is carried by whitespace
-   and 1px rules rather than by stacked shadows and cards.
+   Glass panes floating over a light field. The light is the one bold
+   element (components/LightField.jsx): it drifts while idle and
+   gathers under the conversation while an answer is being written.
+   Everything on top is disciplined:
+   - chrome (header, sidebar, composer, floating controls) is glass;
+   - reading surfaces (answers) are frosted close to opaque, because
+     long text on clear glass fails contrast;
+   - the transcript scrolls the full window height *under* the header
+     and composer, so the glass refracts real content.
 
-   Every class name here matches the existing JSX -- this is a
-   re-skin, not a re-structure.
+   Radius hierarchy: capsules 999px > panels 28px > answer sheets 24px
+   > controls 14px. One accent (lagoon). Every class name matches the
+   existing JSX.
    ============================================================ */
 
 :root {
-  /* ---- Ink and paper: the neutral spine of the interface ---- */
-  --paper: #fcfcfb;
-  --paper-raised: #ffffff;
-  --paper-sunken: #f4f3f0;
-  --ink: #1a1a18;
-  --ink-muted: #56534c;
-  --ink-faint: #8c8880;
-  --rule: #e6e4df;
-  --rule-strong: #d3d0c8;
+  color-scheme: light dark;
 
-  /* ---- The one accent. Deep rust, dark enough to read as body
-     text on paper, so it never needs a second text-safe twin. ---- */
-  --accent: #8a3214;
-  --accent-hover: #6d2710;
-  --accent-soft: #f7efeb;
-  --accent-rule: #e2cec5;
+  /* ---- Base palette ---- */
+  --mist: #edf1f6;
+  --ink: #17212b;
+  --slate: #566273;
+  --slate-faint: #7d8898;
+  --lagoon: #0b6e8a;
+  --lagoon-deep: #08566c;
+  --lagoon-glow: #4fc3dc;
+  --lilac-glow: #a99bf2;
+  --apricot-glow: #f6b58f;
+  --signal-red: #b3402e;
+  --signal-green: #1f7a4d;
 
-  /* ---- Status ---- */
-  --online: #2f6e46;
-  --offline: #9c3b2c;
-  --error-bg: #fbf1ee;
-  --error-rule: #e8cdc4;
-  --error-text: #8f3220;
+  /* ---- Glass recipes (light) ---- */
+  --pane: hsl(0 0% 100% / 0.38);
+  --pane-strong: hsl(0 0% 100% / 0.6);
+  --sheet: hsl(0 0% 100% / 0.72);
+  --chip: hsl(0 0% 100% / 0.5);
+  --chip-hover: hsl(0 0% 100% / 0.78);
+  --edge: hsl(0 0% 100% / 0.65);
+  --edge-soft: hsl(0 0% 100% / 0.35);
+  --hairline: hsl(215 30% 20% / 0.1);
+  --blur-pane: blur(28px) saturate(1.7);
+  --blur-sheet: blur(22px) saturate(1.5);
+  --lift: 0 1px 2px hsl(215 40% 20% / 0.06), 0 12px 32px hsl(215 40% 20% / 0.1);
+  --lift-sm: 0 1px 2px hsl(215 40% 20% / 0.06), 0 4px 14px hsl(215 40% 20% / 0.08);
+  --highlight: inset 0 1px 0 0 hsl(0 0% 100% / 0.9);
 
-  /* ---- Semantic aliases: the whole sheet re-themes from the
-     block above, and no raw hex is referenced twice. ---- */
-  --bg: var(--paper);
-  --surface: var(--paper-raised);
-  --surface-sunken: var(--paper-sunken);
-  --border: var(--rule);
-  --border-strong: var(--rule-strong);
+  /* ---- Light field ---- */
+  --field: var(--mist);
+  --light-base: 0.55;
+
+  /* ---- Semantic aliases ---- */
+  --bg: var(--field);
   --text: var(--ink);
-  --text-muted: var(--ink-muted);
-  --text-faint: var(--ink-faint);
+  --text-muted: var(--slate);
+  --text-faint: var(--slate-faint);
+  --accent: var(--lagoon);
+  --accent-hover: var(--lagoon-deep);
+  --accent-soft: hsl(193 85% 29% / 0.1);
+  --accent-text-on: #ffffff;
+  --error-bg: hsl(8 60% 96% / 0.85);
+  --error-rule: hsl(8 55% 45% / 0.25);
+  --error-text: var(--signal-red);
+  --online: var(--signal-green);
+  --offline: var(--signal-red);
 
-  /* ---- Elevation: deliberately almost nothing. Only the composer
-     and floating controls lift off the page at all. ---- */
-  --shadow-sm: 0 1px 2px rgba(26, 26, 24, 0.05);
-  --shadow-md: 0 2px 8px rgba(26, 26, 24, 0.07);
-
-  /* ---- Geometry: tight, squared-off, consistent ---- */
-  --radius-sm: 6px;
-  --radius-md: 8px;
-  --radius-lg: 12px;
+  /* ---- Geometry ---- */
+  --radius-capsule: 999px;
+  --radius-panel: 28px;
+  --radius-sheet: 24px;
+  --radius-control: 14px;
+  --gap: 14px;
+  --header-h: 58px;
+  --sidebar-w: 268px;
+  --column: 760px;
 
   /* ---- Type ---- */
-  --font-serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, "Times New Roman", serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-sans: "Instrument Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
 
-  /* ---- Motion: short and unobtrusive ---- */
-  --dur-micro: 120ms;
-  --dur-normal: 200ms;
-  --ease-standard: cubic-bezier(0.32, 0.72, 0, 1);
+  /* ---- Motion (CSS side; choreography lives in GSAP) ---- */
+  --dur-micro: 140ms;
+  --dur-normal: 260ms;
+  --ease-glass: cubic-bezier(0.32, 0.72, 0, 1);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --field: #0f1a26;
+    --ink: #e8eef5;
+    --slate: #a3afbf;
+    --slate-faint: #7c889a;
+    --lagoon: #3cb6d3;
+    --lagoon-deep: #66c9e0;
+    --lagoon-glow: #1d7f9c;
+    --lilac-glow: #5546b3;
+    --apricot-glow: #a65a38;
+    --signal-red: #f08a76;
+    --signal-green: #5fcf94;
+
+    --pane: hsl(215 40% 16% / 0.42);
+    --pane-strong: hsl(215 40% 18% / 0.62);
+    --sheet: hsl(215 38% 16% / 0.74);
+    --chip: hsl(215 40% 24% / 0.5);
+    --chip-hover: hsl(215 40% 30% / 0.7);
+    --edge: hsl(0 0% 100% / 0.16);
+    --edge-soft: hsl(0 0% 100% / 0.08);
+    --hairline: hsl(0 0% 100% / 0.09);
+    --lift: 0 1px 2px hsl(0 0% 0% / 0.3), 0 14px 36px hsl(0 0% 0% / 0.35);
+    --lift-sm: 0 1px 2px hsl(0 0% 0% / 0.3), 0 4px 14px hsl(0 0% 0% / 0.25);
+    --highlight: inset 0 1px 0 0 hsl(0 0% 100% / 0.14);
+    --light-base: 0.5;
+
+    --accent-soft: hsl(192 64% 53% / 0.14);
+    --accent-text-on: #06202a;
+    --error-bg: hsl(8 40% 18% / 0.8);
+    --error-rule: hsl(8 70% 65% / 0.3);
+  }
+}
+
+/* People who ask for less transparency get solid panes; the layout and
+   the light field stay, the see-through effect does not. */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --pane: var(--field);
+    --pane-strong: var(--field);
+    --sheet: var(--field);
+    --chip: var(--field);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -81,34 +146,93 @@
   }
 }
 
+/* ---------- Light field ---------- */
+
+.light-field {
+  --gather: 0;
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background: var(--field);
+}
+
+.light {
+  position: absolute;
+  border-radius: 50%;
+  filter: blur(72px);
+  opacity: calc(var(--light-base) + var(--gather) * 0.3);
+  will-change: transform;
+}
+
+/* While an answer is being written the three lights drift toward the
+   lower middle -- under the newest message and the composer. */
+.light-lagoon {
+  width: 48vmax;
+  height: 48vmax;
+  background: var(--lagoon-glow);
+  left: calc(-10% + var(--gather) * 24%);
+  top: calc(-14% + var(--gather) * 34%);
+}
+
+.light-lilac {
+  width: 40vmax;
+  height: 40vmax;
+  background: var(--lilac-glow);
+  right: calc(-12% + var(--gather) * 20%);
+  top: calc(16% + var(--gather) * 16%);
+}
+
+.light-apricot {
+  width: 38vmax;
+  height: 38vmax;
+  background: var(--apricot-glow);
+  left: calc(28% + var(--gather) * 4%);
+  bottom: calc(-20% + var(--gather) * 8%);
+}
+
+/* A fine grain keeps the field from reading as a flat gradient and
+   gives the glass something crisp to refract. */
+.light-grain {
+  position: absolute;
+  inset: 0;
+  opacity: 0.07;
+  mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* ---------- App frame ---------- */
+
 .app {
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg);
+  position: relative;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
   color: var(--text);
 }
 
 /* ---------- Header ---------- */
 
 .header {
-  position: sticky;
-  top: 0;
+  position: absolute;
+  top: var(--gap);
+  left: var(--gap);
+  right: var(--gap);
   z-index: 30;
-  background: var(--bg);
-  border-bottom: 1px solid var(--border);
+}
+
+.header-glass {
+  width: 100%;
 }
 
 .header-inner {
-  width: 100%;
-  max-width: 1180px;
-  margin: 0 auto;
-  min-height: 60px;
-  padding: 10px 24px;
+  min-height: var(--header-h);
+  padding: 8px 10px 8px 14px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 16px;
+  gap: 14px;
 }
 
 .sidebar-toggle {
@@ -116,31 +240,27 @@
   flex-direction: column;
   justify-content: center;
   gap: 4px;
-  width: 34px;
-  height: 34px;
+  width: 38px;
+  height: 38px;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: transparent;
+  border: none;
+  border-radius: 50%;
+  background: var(--chip);
+  box-shadow: var(--highlight);
   flex-shrink: 0;
-  transition: border-color var(--dur-micro) var(--ease-standard);
+  transition: background var(--dur-micro) var(--ease-glass);
 }
 
 .sidebar-toggle span {
   display: block;
   height: 1.5px;
-  margin: 0 8px;
-  background: var(--text-muted);
+  margin: 0 11px;
+  background: var(--text);
   border-radius: 1px;
-  transition: background var(--dur-micro) var(--ease-standard);
 }
 
 .sidebar-toggle:hover {
-  border-color: var(--border-strong);
-}
-
-.sidebar-toggle:hover span {
-  background: var(--text);
+  background: var(--chip-hover);
 }
 
 .brand {
@@ -150,31 +270,43 @@
   min-width: 0;
 }
 
+/* The Shape Magic glass emblem sits on a deep lagoon disc: clear glass
+   needs something dark behind it to show its bevels, in either theme. */
 .brand-icon {
-  width: 30px;
-  height: 30px;
+  width: 38px;
+  height: 38px;
   flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: transparent;
-  color: var(--accent);
-  font-size: 22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 28%, #1a8eae, #08566c 62%, #063f50 100%);
+  box-shadow: var(--highlight), 0 4px 14px hsl(193 85% 22% / 0.35);
+  overflow: hidden;
+}
+
+.brand-icon img {
+  display: block;
+  width: 108%;
+  height: 108%;
+  object-fit: contain;
+  pointer-events: none;
+  user-select: none;
 }
 
 .brand h1 {
   margin: 0;
-  font-size: 15px;
-  font-weight: 600;
+  font-size: 15.5px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   color: var(--text);
   white-space: nowrap;
-  letter-spacing: -0.005em;
 }
 
 .brand p {
-  margin: 0;
-  font-size: 12px;
-  color: var(--text-faint);
+  margin: 1px 0 0;
+  font-size: 12.5px;
+  color: var(--text-muted);
   white-space: nowrap;
 }
 
@@ -185,25 +317,22 @@
   flex-shrink: 0;
 }
 
-/* The status pill is the quietest thing in the header: a dot and a
-   word, no chrome. It only earns attention when it goes offline. */
+/* Quiet until it matters: a dot and a word, and only a red pill when
+   the backend is unreachable. */
 .status {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: 12px;
+  gap: 7px;
+  padding: 7px 11px;
+  border-radius: var(--radius-capsule);
+  font-size: 12.5px;
   font-weight: 500;
-  padding: 6px 10px 6px 8px;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: 1px solid transparent;
-  color: var(--text-faint);
-  margin-right: 2px;
+  color: var(--text-muted);
 }
 
 .status-dot {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--offline);
   flex-shrink: 0;
@@ -211,11 +340,11 @@
 
 .status.online .status-dot {
   background: var(--online);
+  box-shadow: 0 0 0 3px hsl(150 60% 40% / 0.15);
 }
 
 .status.offline {
-  color: var(--offline);
-  border-color: var(--error-rule);
+  color: var(--error-text);
   background: var(--error-bg);
 }
 
@@ -223,50 +352,47 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  padding: 7px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--text-muted);
-  transition: border-color var(--dur-micro) var(--ease-standard),
-    color var(--dur-micro) var(--ease-standard),
-    background var(--dur-micro) var(--ease-standard);
+  min-height: 38px;
+  padding: 0 15px;
+  border-radius: var(--radius-capsule);
+  border: none;
+  background: var(--chip);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 550;
+  transition: background var(--dur-micro) var(--ease-glass), transform var(--dur-micro) var(--ease-glass);
 }
 
 .clear-button:hover:not(:disabled) {
-  border-color: var(--border-strong);
-  color: var(--text);
-  background: var(--surface-sunken);
+  background: var(--chip-hover);
+}
+
+.clear-button:active:not(:disabled) {
+  transform: scale(0.97);
 }
 
 .clear-button:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
 .voice-mode-button {
   white-space: nowrap;
-  border-color: var(--accent-rule);
   color: var(--accent);
   background: var(--accent-soft);
 }
 
 .voice-mode-button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
+  background: hsl(193 85% 29% / 0.16);
 }
 
 /* ---------- Layout ---------- */
 
 .layout {
-  flex: 1;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
   display: flex;
-  width: 100%;
-  max-width: 1180px;
-  margin: 0 auto;
-  min-height: 0;
 }
 
 .sidebar-backdrop {
@@ -274,17 +400,21 @@
 }
 
 /* ---------- Sidebar ---------- */
-/* Separated from the transcript by a single hairline rule rather
-   than by a panel, a shadow or a background change. */
 
 .sidebar {
-  width: 248px;
+  width: var(--sidebar-w);
   flex-shrink: 0;
+  margin: calc(var(--gap) * 2 + var(--header-h)) 0 var(--gap) var(--gap);
   display: flex;
   flex-direction: column;
-  padding: 20px 16px 16px;
-  gap: 14px;
-  border-right: 1px solid var(--border);
+  gap: 12px;
+  padding: 18px 12px 12px;
+  border-radius: var(--radius-panel);
+  background: var(--pane);
+  -webkit-backdrop-filter: var(--blur-pane);
+  backdrop-filter: var(--blur-pane);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft), var(--lift);
+  z-index: 10;
 }
 
 .sidebar-header {
@@ -295,48 +425,51 @@
 
 .sidebar-header h2 {
   margin: 0;
-  padding: 0 2px;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--text-faint);
+  padding: 0 6px;
+  font-size: 20px;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+  color: var(--text);
 }
 
 .new-chat-button {
   width: 100%;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 500;
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-control);
+  border: none;
+  background: var(--accent);
+  color: var(--accent-text-on);
+  font-size: 13.5px;
+  font-weight: 600;
   text-align: left;
-  transition: border-color var(--dur-micro) var(--ease-standard),
-    background var(--dur-micro) var(--ease-standard),
-    color var(--dur-micro) var(--ease-standard);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.28), 0 6px 16px hsl(193 85% 29% / 0.25);
+  transition: background var(--dur-micro) var(--ease-glass), transform var(--dur-micro) var(--ease-glass);
 }
 
 .new-chat-button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
-  background: var(--accent-soft);
+  background: var(--accent-hover);
+}
+
+.new-chat-button:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .new-chat-button:disabled {
-  opacity: 0.45;
+  opacity: 0.5;
 }
 
 .chat-search-input {
   width: 100%;
-  padding: 8px 11px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
+  min-height: 38px;
+  padding: 0 13px;
+  border-radius: var(--radius-control);
+  border: none;
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text);
-  font-size: 13px;
-  transition: border-color var(--dur-micro) var(--ease-standard);
+  font-size: 13.5px;
+  transition: box-shadow var(--dur-micro) var(--ease-glass), background var(--dur-micro) var(--ease-glass);
 }
 
 .chat-search-input::placeholder {
@@ -345,7 +478,8 @@
 
 .chat-search-input:focus {
   outline: none;
-  border-color: var(--border-strong);
+  background: var(--chip-hover);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
 .chat-list {
@@ -353,38 +487,35 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   margin: 0 -4px;
-  padding: 0 4px;
+  padding: 2px 4px;
 }
 
 .sidebar-empty {
-  padding: 18px 8px;
-  font-size: 12.5px;
-  color: var(--text-faint);
-  text-align: left;
+  padding: 16px 8px;
+  font-size: 13px;
+  color: var(--text-muted);
   line-height: 1.6;
 }
 
-/* Active chat is marked by an accent rule on the leading edge -- a
-   margin mark, the way a line gets flagged in a printed document. */
+/* The selected chat is a raised white cell, the way a selected row
+   lifts out of a translucent list. */
 .chat-item-wrapper {
   position: relative;
   display: flex;
   align-items: center;
-  border-radius: var(--radius-sm);
-  border-left: 2px solid transparent;
-  transition: background var(--dur-micro) var(--ease-standard),
-    border-color var(--dur-micro) var(--ease-standard);
+  border-radius: var(--radius-control);
+  transition: background var(--dur-micro) var(--ease-glass), box-shadow var(--dur-micro) var(--ease-glass);
 }
 
 .chat-item-wrapper:hover {
-  background: var(--surface-sunken);
+  background: var(--chip);
 }
 
 .chat-item-wrapper.active {
-  background: var(--accent-soft);
-  border-left-color: var(--accent);
+  background: var(--pane-strong);
+  box-shadow: var(--highlight), var(--lift-sm);
 }
 
 .chat-item {
@@ -393,19 +524,19 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 8px 10px;
+  min-height: 40px;
+  padding: 0 12px;
   border: none;
+  border-radius: var(--radius-control);
   background: transparent;
   color: var(--text-muted);
-  font-size: 13px;
+  font-size: 13.5px;
   text-align: left;
-  border-radius: var(--radius-sm);
-  min-height: 34px;
 }
 
 .chat-item-wrapper.active .chat-item {
-  color: var(--accent);
-  font-weight: 500;
+  color: var(--text);
+  font-weight: 600;
 }
 
 .chat-item-title {
@@ -417,8 +548,8 @@
 }
 
 .chat-item-pending {
-  width: 5px;
-  height: 5px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--accent);
   flex-shrink: 0;
@@ -428,7 +559,7 @@
 @keyframes pulse-dot {
   0%,
   100% {
-    opacity: 0.3;
+    opacity: 0.35;
   }
   50% {
     opacity: 1;
@@ -437,13 +568,15 @@
 
 .chat-title-input {
   flex: 1;
-  margin: 3px 4px;
-  padding: 7px 9px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--accent);
-  background: var(--surface);
+  margin: 2px;
+  min-height: 38px;
+  padding: 0 11px;
+  border-radius: var(--radius-control);
+  border: none;
+  background: var(--pane-strong);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
   color: var(--text);
-  font-size: 13px;
+  font-size: 13.5px;
 }
 
 .chat-title-input:focus {
@@ -453,10 +586,10 @@
 .chat-actions {
   display: flex;
   align-items: center;
-  gap: 1px;
-  padding-right: 4px;
+  gap: 2px;
+  padding-right: 5px;
   opacity: 0;
-  transition: opacity var(--dur-micro) var(--ease-standard);
+  transition: opacity var(--dur-micro) var(--ease-glass);
 }
 
 .chat-item-wrapper:hover .chat-actions,
@@ -466,10 +599,10 @@
 }
 
 .chat-action-button {
-  width: 26px;
-  height: 26px;
+  width: 28px;
+  height: 28px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: 50%;
   background: transparent;
   color: var(--text-faint);
   font-size: 12px;
@@ -477,12 +610,11 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--dur-micro) var(--ease-standard),
-    color var(--dur-micro) var(--ease-standard);
+  transition: background var(--dur-micro) var(--ease-glass), color var(--dur-micro) var(--ease-glass);
 }
 
 .chat-action-button:hover:not(:disabled) {
-  background: var(--surface);
+  background: var(--chip-hover);
   color: var(--text);
 }
 
@@ -495,103 +627,89 @@
 }
 
 /* ---------- Chat area ---------- */
+/* Full window height: the transcript runs under the glass header and
+   composer. .chat-inner's padding is what keeps the first and last
+   message clear of them at rest. */
 
 .chat {
   flex: 1;
   min-width: 0;
+  height: 100%;
   overflow-y: auto;
   position: relative;
+  overscroll-behavior: contain;
+  /* Fade the transcript out in the strip below the composer, where the
+     keyboard hint sits, so the hint never lands on top of answer text.
+     The composer itself still refracts the content above that strip. */
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(100% - 46px), transparent calc(100% - 6px));
+  mask-image: linear-gradient(to bottom, #000 calc(100% - 46px), transparent calc(100% - 6px));
 }
 
 .chat-inner {
-  max-width: 700px;
+  max-width: var(--column);
   margin: 0 auto;
-  padding: 36px 28px 20px;
+  padding: calc(var(--gap) + var(--header-h) + 40px) 28px 168px;
   display: flex;
   flex-direction: column;
-  gap: 26px;
+  gap: 22px;
 }
 
 /* ---------- Empty state / hero ---------- */
 
 .empty-hero {
-  padding: 36px 0 22px;
+  padding: 28px 0 12px;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 13px;
-  border-bottom: 1px solid var(--border);
+  gap: 16px;
 }
 
-.empty-hero-eyebrow {
-  display: inline-flex;
-  padding: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--accent);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-}
-
-/* The one place a serif appears. It gives the empty state an
-   academic, printed-page character without theming the whole UI. */
 .empty-hero-title {
   margin: 0;
-  font-family: var(--font-serif);
-  font-size: clamp(28px, 4vw, 40px);
-  font-weight: 400;
-  line-height: 1.18;
-  letter-spacing: -0.015em;
-  max-width: 18ch;
+  font-size: clamp(34px, 5.2vw, 56px);
+  font-weight: 650;
+  line-height: 1.04;
+  letter-spacing: -0.035em;
+  max-width: 13ch;
   color: var(--text);
+  text-wrap: balance;
 }
 
 .empty-hero-subtitle {
   margin: 0;
-  max-width: 50ch;
-  font-size: 15px;
-  line-height: 1.65;
+  max-width: 46ch;
+  font-size: 16.5px;
+  line-height: 1.6;
   color: var(--text-muted);
 }
 
 .empty-hero-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 4px;
+  gap: 8px;
+  margin-top: 6px;
 }
 
 .empty-hero-chip {
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: 1px solid var(--border);
-  color: var(--text-faint);
-  font-size: 12px;
+  padding: 7px 14px;
+  border-radius: var(--radius-capsule);
+  background: var(--chip);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  backdrop-filter: blur(16px) saturate(1.5);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft);
+  color: var(--text-muted);
+  font-size: 13px;
   font-weight: 500;
 }
 
 /* ---------- Messages ---------- */
-/* The central idea of this redesign: the answer is the document, the
-   question is an annotation on it. So the assistant turn is plain
-   text at full column width with no container at all, and the user
-   turn is a small, right-aligned sunken block. That removes an
-   entire layer of card chrome from the busiest screen in the app. */
+/* Answers sit on frosted sheets dense enough for long reading; your
+   questions are lagoon-tinted glass pills on the right. Entrances are
+   GSAP (App.jsx), only when you send. */
 
 .message {
   display: flex;
   width: 100%;
-  animation: message-in var(--dur-normal) var(--ease-standard) both;
-}
-
-@keyframes message-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
 }
 
 .message.user {
@@ -609,66 +727,72 @@
   gap: 8px;
 }
 
+.message.assistant .message-content {
+  width: 100%;
+}
+
 .message.user .message-content {
-  max-width: 82%;
+  max-width: 80%;
   align-items: flex-end;
 }
 
 .bubble {
-  font-size: 15px;
-  line-height: 1.7;
-  word-wrap: break-word;
+  font-size: 15.5px;
+  line-height: 1.68;
+  overflow-wrap: break-word;
 }
 
 .message.user .bubble {
   white-space: pre-wrap;
-  padding: 10px 14px;
-  border-radius: var(--radius-lg);
-  border-bottom-right-radius: var(--radius-sm);
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
-  color: var(--text);
-  font-size: 14.5px;
-  line-height: 1.6;
+  padding: 11px 17px;
+  border-radius: 22px 22px 8px 22px;
+  background: linear-gradient(180deg, hsl(193 70% 42% / 0.92), hsl(193 85% 29% / 0.94));
+  color: #ffffff;
+  font-size: 15px;
+  line-height: 1.55;
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.3), 0 8px 22px hsl(193 85% 29% / 0.22);
 }
 
 .message.assistant .bubble {
-  padding: 0;
-  background: none;
-  border: none;
+  padding: 18px 22px;
+  border-radius: var(--radius-sheet);
+  background: var(--sheet);
+  -webkit-backdrop-filter: var(--blur-sheet);
+  backdrop-filter: var(--blur-sheet);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft), var(--lift-sm);
   color: var(--text);
 }
 
-/* Must outrank the rule above, or the greeting inherits its colour
-   while this rule's size still applies. */
+/* Outranks the rule above so the greeting keeps its lighter weight. */
 .message.assistant .bubble.hero-greeting {
-  font-size: 16px;
-  line-height: 1.7;
+  background: var(--pane);
   color: var(--text-muted);
+  font-size: 15.5px;
 }
 
-.bubble.error {
-  padding: 12px 15px;
-  border-radius: var(--radius-md);
+.message.assistant .bubble.error {
   background: var(--error-bg);
-  border: 1px solid var(--error-rule);
+  box-shadow: inset 0 0 0 1px var(--error-rule);
   color: var(--error-text);
-  font-size: 14px;
+  font-size: 14.5px;
 }
 
-.bubble.thinking {
-  display: flex;
+.message.assistant .bubble.thinking {
+  display: inline-flex;
+  width: auto;
+  align-self: flex-start;
   align-items: center;
-  gap: 5px;
-  padding: 6px 0;
+  gap: 6px;
+  padding: 14px 18px;
+  border-radius: var(--radius-capsule);
 }
 
 .bubble.thinking span {
-  width: 6px;
-  height: 6px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
-  background: var(--text-muted);
-  animation: thinking-bounce 1.1s infinite ease-in-out;
+  background: var(--accent);
+  animation: thinking-bounce 1.2s infinite ease-in-out;
 }
 
 .bubble.thinking span:nth-child(2) {
@@ -684,16 +808,15 @@
   60%,
   100% {
     opacity: 0.3;
+    transform: translateY(0);
   }
   30% {
     opacity: 1;
+    transform: translateY(-3px);
   }
 }
 
 /* ---------- Markdown content ---------- */
-/* Assistant answers are long-form prose, so they get document
-   typography: real heading sizes, a quoted block with a margin rule,
-   and tables ruled with hairlines instead of filled header bands. */
 
 .bubble p {
   margin: 0 0 12px;
@@ -708,9 +831,9 @@
 .bubble h3,
 .bubble h4 {
   margin: 20px 0 8px;
-  font-weight: 600;
+  font-weight: 650;
   line-height: 1.3;
-  letter-spacing: -0.01em;
+  letter-spacing: -0.015em;
   color: var(--text);
 }
 
@@ -722,11 +845,11 @@
 }
 
 .bubble h1 {
-  font-size: 1.25em;
+  font-size: 1.3em;
 }
 
 .bubble h2 {
-  font-size: 1.15em;
+  font-size: 1.18em;
 }
 
 .bubble h3,
@@ -737,7 +860,7 @@
 .bubble ul,
 .bubble ol {
   margin: 0 0 12px;
-  padding-left: 20px;
+  padding-left: 22px;
 }
 
 .bubble li {
@@ -745,88 +868,78 @@
 }
 
 .bubble li::marker {
-  color: var(--text-faint);
+  color: var(--accent);
 }
 
 .bubble blockquote {
   margin: 0 0 12px;
-  padding: 2px 0 2px 14px;
-  border-left: 2px solid var(--accent-rule);
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
   color: var(--text-muted);
 }
 
 .bubble hr {
   margin: 18px 0;
   border: none;
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
 }
 
 .bubble strong {
-  font-weight: 600;
+  font-weight: 650;
 }
 
 .bubble a {
   color: var(--accent);
-  text-underline-offset: 2px;
-  text-decoration-color: var(--accent-rule);
-}
-
-.bubble a:hover {
-  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+  text-decoration-thickness: 1px;
 }
 
 .bubble code {
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  padding: 1px 5px;
-  font-size: 0.88em;
+  padding: 2px 6px;
+  border-radius: 7px;
+  background: var(--accent-soft);
   font-family: var(--font-mono);
+  font-size: 0.86em;
 }
 
 .bubble pre {
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  padding: 13px 15px;
-  overflow-x: auto;
   margin: 0 0 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-control);
+  background: hsl(215 40% 12% / 0.88);
+  color: #e8eef5;
+  overflow-x: auto;
   line-height: 1.55;
 }
 
 .bubble pre code {
-  background: none;
-  border: none;
   padding: 0;
-  color: var(--text);
-  font-size: 0.86em;
+  background: none;
+  color: inherit;
+  font-size: 0.85em;
 }
 
 .bubble table {
-  border-collapse: collapse;
-  margin: 0 0 12px;
-  font-size: 0.92em;
+  display: block;
   max-width: 100%;
   overflow-x: auto;
-  display: block;
+  margin: 0 0 12px;
+  border-collapse: collapse;
+  font-size: 0.93em;
 }
 
 .bubble th,
 .bubble td {
-  border-bottom: 1px solid var(--border);
-  padding: 8px 12px 8px 0;
+  padding: 9px 14px 9px 0;
+  border-bottom: 1px solid var(--hairline);
   text-align: left;
   vertical-align: top;
 }
 
 .bubble th {
-  background: none;
-  font-weight: 600;
-  font-size: 0.92em;
-  letter-spacing: 0.03em;
-  text-transform: uppercase;
-  color: var(--text-faint);
-  border-bottom-color: var(--border-strong);
+  font-weight: 650;
+  color: var(--text);
 }
 
 /* ---------- Message toolbar / actions ---------- */
@@ -834,10 +947,10 @@
 .message-toolbar {
   display: flex;
   align-items: center;
-  gap: 2px;
-  margin-left: -8px;
+  flex-wrap: wrap;
+  gap: 4px;
   opacity: 0;
-  transition: opacity var(--dur-micro) var(--ease-standard);
+  transition: opacity var(--dur-micro) var(--ease-glass);
 }
 
 .message:hover .message-toolbar,
@@ -847,8 +960,6 @@
 
 .user-toolbar {
   justify-content: flex-end;
-  margin-left: 0;
-  margin-right: -8px;
 }
 
 .edit-message-box {
@@ -857,10 +968,12 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--accent);
+  padding: 12px 14px;
+  border-radius: var(--radius-sheet);
+  background: var(--sheet);
+  -webkit-backdrop-filter: var(--blur-sheet);
+  backdrop-filter: var(--blur-sheet);
+  box-shadow: inset 0 0 0 1.5px var(--accent), var(--lift-sm);
 }
 
 .edit-message-textarea {
@@ -869,9 +982,8 @@
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 14.5px;
-  line-height: 1.6;
-  font-family: inherit;
+  font-size: 15px;
+  line-height: 1.55;
 }
 
 .edit-message-textarea:focus {
@@ -881,39 +993,25 @@
 .edit-message-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 4px;
-}
-
-.edit-message-send {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: #fff;
-}
-
-.edit-message-send:hover {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
-  color: #fff;
-}
-
-.edit-message-send:disabled {
-  opacity: 0.5;
+  gap: 6px;
 }
 
 .message-action {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
-  border-radius: var(--radius-sm);
-  border: 1px solid transparent;
-  background: transparent;
-  color: var(--text-faint);
-  font-size: 12px;
-  font-weight: 500;
-  min-height: 28px;
-  transition: background var(--dur-micro) var(--ease-standard),
-    color var(--dur-micro) var(--ease-standard);
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-capsule);
+  border: none;
+  background: var(--chip);
+  -webkit-backdrop-filter: blur(14px) saturate(1.5);
+  backdrop-filter: blur(14px) saturate(1.5);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft);
+  color: var(--text-muted);
+  font-size: 12.5px;
+  font-weight: 550;
+  transition: background var(--dur-micro) var(--ease-glass), color var(--dur-micro) var(--ease-glass);
 }
 
 .message-action svg {
@@ -922,26 +1020,37 @@
 }
 
 .message-action:hover {
-  background: var(--surface-sunken);
+  background: var(--chip-hover);
   color: var(--text);
 }
 
+.edit-message-send {
+  background: var(--accent);
+  color: var(--accent-text-on);
+}
+
+.edit-message-send:hover {
+  background: var(--accent-hover);
+  color: var(--accent-text-on);
+}
+
+.edit-message-send:disabled {
+  opacity: 0.5;
+}
+
 .retry-button {
-  border-color: var(--error-rule);
-  color: var(--error-text);
-  background: var(--surface);
   align-self: flex-start;
+  color: var(--error-text);
   opacity: 1;
 }
 
 .retry-button:hover {
-  background: var(--error-bg);
   color: var(--error-text);
 }
 
 .feedback-group {
   display: flex;
-  gap: 0;
+  gap: 4px;
 }
 
 .feedback-button.active {
@@ -952,100 +1061,104 @@
 .feedback-picker {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-  padding: 8px;
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  border: 1px solid var(--border);
+  gap: 6px;
+  padding: 10px;
+  border-radius: 20px;
+  background: var(--pane-strong);
+  -webkit-backdrop-filter: var(--blur-pane);
+  backdrop-filter: var(--blur-pane);
+  box-shadow: var(--highlight), var(--lift-sm);
 }
 
 .feedback-reason {
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface);
+  min-height: 32px;
+  padding: 0 13px;
+  border-radius: var(--radius-capsule);
+  border: none;
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text-muted);
-  font-size: 12px;
-  transition: border-color var(--dur-micro) var(--ease-standard),
-    color var(--dur-micro) var(--ease-standard);
+  font-size: 12.5px;
+  transition: background var(--dur-micro) var(--ease-glass), color var(--dur-micro) var(--ease-glass);
 }
 
 .feedback-reason:hover {
-  border-color: var(--accent);
+  background: var(--accent-soft);
   color: var(--accent);
 }
 
 .feedback-thanks {
-  font-size: 12px;
-  color: var(--text-faint);
+  font-size: 12.5px;
+  color: var(--text-muted);
 }
 
-/* A caution note, not an alarm: hairline rule, no fill, no badge pill. */
 .verification-badge {
   display: inline-flex;
   align-self: flex-start;
-  padding: 5px 10px;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  border: 1px solid var(--error-rule);
+  padding: 6px 12px;
+  border-radius: var(--radius-capsule);
+  background: var(--error-bg);
+  box-shadow: inset 0 0 0 1px var(--error-rule);
   color: var(--error-text);
-  font-size: 11.5px;
-  font-weight: 500;
+  font-size: 12px;
+  font-weight: 550;
 }
 
 /* ---------- Scroll to bottom ---------- */
 
 .scroll-to-bottom {
   position: sticky;
-  bottom: 12px;
+  bottom: 140px;
   left: 100%;
   transform: translateX(-50%);
-  width: 34px;
-  height: 34px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
-  color: var(--text-muted);
-  box-shadow: var(--shadow-md);
+  border: none;
+  background: var(--pane-strong);
+  -webkit-backdrop-filter: var(--blur-pane);
+  backdrop-filter: var(--blur-pane);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft), var(--lift);
+  color: var(--text);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 15px;
-  transition: color var(--dur-micro) var(--ease-standard),
-    border-color var(--dur-micro) var(--ease-standard);
+  font-size: 17px;
+  z-index: 15;
+  transition: background var(--dur-micro) var(--ease-glass);
 }
 
 .scroll-to-bottom:hover {
+  background: var(--chip-hover);
   color: var(--accent);
-  border-color: var(--accent);
 }
 
-/* ---------- Input area ---------- */
+/* ---------- Input area (floating composer) ---------- */
 
 .input-area {
-  position: sticky;
-  bottom: 0;
-  background: var(--bg);
-  border-top: 1px solid var(--border);
-  padding: 14px 28px 16px;
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: var(--gap);
+  z-index: 20;
+  padding: 0 28px;
+  pointer-events: none;
+}
+
+.input-area > * {
+  pointer-events: auto;
+}
+
+.composer-glass {
+  max-width: var(--column);
+  margin: 0 auto;
 }
 
 .input-container {
-  max-width: 700px;
-  margin: 0 auto;
   display: flex;
   align-items: flex-end;
   gap: 8px;
-  padding: 6px 6px 6px 14px;
-  border-radius: var(--radius-lg);
-  background: var(--surface);
-  border: 1px solid var(--border-strong);
-  box-shadow: var(--shadow-sm);
-  transition: border-color var(--dur-normal) var(--ease-standard);
-}
-
-.input-container:focus-within {
-  border-color: var(--accent);
+  padding: 8px 8px 8px 18px;
 }
 
 .input-container textarea {
@@ -1054,9 +1167,9 @@
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 14.5px;
-  line-height: 1.55;
-  padding: 9px 0;
+  font-size: 15.5px;
+  line-height: 1.5;
+  padding: 10px 0;
   max-height: 168px;
 }
 
@@ -1065,104 +1178,101 @@
 }
 
 .input-container textarea::placeholder {
-  color: var(--text-faint);
+  color: var(--text-muted);
 }
 
 .input-container textarea:disabled {
-  opacity: 0.5;
+  opacity: 0.55;
 }
 
 .send-button {
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-md);
-  background: var(--accent);
-  color: #fff;
-  font-size: 15px;
+  border: none;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 25%, var(--lagoon-glow), var(--lagoon) 72%);
+  color: var(--accent-text-on);
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--dur-micro) var(--ease-standard),
-    border-color var(--dur-micro) var(--ease-standard);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.35), 0 6px 16px hsl(193 85% 29% / 0.3);
+  transition: transform var(--dur-micro) var(--ease-glass), opacity var(--dur-micro) var(--ease-glass), background var(--dur-micro) var(--ease-glass);
 }
 
 .send-button svg {
-  width: 16px;
-  height: 16px;
+  width: 18px;
+  height: 18px;
 }
 
 .send-button:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  transform: scale(1.04);
+}
+
+.send-button:active:not(:disabled) {
+  transform: scale(0.94);
 }
 
 .send-button:disabled {
-  background: var(--surface-sunken);
-  border-color: var(--border);
+  background: var(--chip);
   color: var(--text-faint);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft);
 }
 
 .stop-button {
   background: var(--ink);
-  border-color: var(--ink);
-  font-size: 12px;
-}
-
-.stop-button:hover {
-  background: #2f2d29;
-  border-color: #2f2d29;
+  color: var(--field);
+  box-shadow: var(--lift-sm);
 }
 
 .input-hint {
-  max-width: 700px;
+  max-width: var(--column);
   margin: 8px auto 0;
   text-align: center;
-  font-size: 11.5px;
-  color: var(--text-faint);
+  font-size: 12px;
+  color: var(--text-muted);
 }
 
 /* ---------- Voice (push-to-talk) ---------- */
 
 .mic-button {
-  height: 34px;
-  min-width: 34px;
+  height: 44px;
+  min-width: 44px;
   flex-shrink: 0;
-  padding: 0 9px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--text-muted);
-  font-size: 14px;
+  padding: 0 12px;
+  border: none;
+  border-radius: var(--radius-capsule);
+  background: var(--chip);
+  box-shadow: var(--highlight), inset 0 0 0 1px var(--edge-soft);
+  color: var(--text);
+  font-size: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  transition: border-color var(--dur-micro) var(--ease-standard),
-    color var(--dur-micro) var(--ease-standard);
+  gap: 7px;
+  transition: background var(--dur-micro) var(--ease-glass);
 }
 
 .mic-button:hover:not(:disabled) {
-  border-color: var(--accent);
-  color: var(--accent);
+  background: var(--chip-hover);
 }
 
 .mic-button:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
 .mic-button.recording {
-  border-color: var(--offline);
-  color: var(--offline);
-  font-size: 12px;
-  font-weight: 500;
+  background: var(--error-bg);
+  box-shadow: inset 0 0 0 1px var(--error-rule);
+  color: var(--error-text);
+  font-size: 13px;
+  font-weight: 600;
   font-variant-numeric: tabular-nums;
 }
 
 .recording-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   background: var(--offline);
   animation: pulse-dot 1.2s ease-in-out infinite;
@@ -1173,21 +1283,22 @@
 }
 
 .voice-error {
-  max-width: 700px;
+  max-width: var(--column);
   margin: 0 auto 8px;
-  padding: 8px 12px;
-  border-radius: var(--radius-sm);
+  padding: 9px 14px;
+  border-radius: var(--radius-capsule);
   background: var(--error-bg);
-  border: 1px solid var(--error-rule);
+  -webkit-backdrop-filter: var(--blur-sheet);
+  backdrop-filter: var(--blur-sheet);
+  box-shadow: inset 0 0 0 1px var(--error-rule);
   color: var(--error-text);
-  font-size: 12.5px;
+  font-size: 13px;
   text-align: center;
 }
 
 /* ---------- Interactive voice mode ---------- */
-/* The one deliberately dark surface in the product. Voice mode is a
-   full-attention modal with nothing to read, so inverting it signals
-   a mode change and keeps the orb as the only thing on screen. */
+/* A full-attention mode: the whole window turns into deep tinted glass
+   over the light field, and the orb is the only object on it. */
 
 .voice-mode-overlay {
   position: fixed;
@@ -1199,8 +1310,10 @@
   padding: 24px;
   padding-top: max(24px, env(safe-area-inset-top));
   padding-bottom: max(24px, env(safe-area-inset-bottom));
-  background: var(--ink);
-  animation: overlay-in var(--dur-normal) var(--ease-standard) both;
+  background: hsl(212 50% 9% / 0.72);
+  -webkit-backdrop-filter: blur(36px) saturate(1.5);
+  backdrop-filter: blur(36px) saturate(1.5);
+  animation: overlay-in var(--dur-normal) var(--ease-glass) both;
 }
 
 @keyframes overlay-in {
@@ -1220,9 +1333,6 @@
   align-items: center;
   gap: 22px;
   padding: 32px 28px 28px;
-  border-radius: var(--radius-lg);
-  background: transparent;
-  border: none;
   text-align: center;
 }
 
@@ -1232,15 +1342,11 @@
 }
 
 .voice-mode-brand h1 {
-  color: #f6f4ef;
+  color: #eef3f8;
 }
 
 .voice-mode-brand p {
-  color: rgba(246, 244, 239, 0.45);
-}
-
-.voice-mode-brand .brand-icon {
-  color: #d8764f;
+  color: hsl(210 30% 90% / 0.55);
 }
 
 .voice-orb-stage {
@@ -1252,17 +1358,16 @@
 }
 
 /* ---------- Voice Orb ---------- */
-/* Every motion here is pure CSS, selected by the state className --
-   no canvas, no per-frame JS. --gf-energy (0..1, set inline from the
-   real mic RMS) nudges scale only while USER_SPEAKING is active.
-   On the dark overlay the accent is lightened to --orb-warm, since
-   the deep rust used on paper would disappear against ink. */
+/* Pure CSS, selected by the state class; --gf-energy (0..1, the real
+   mic level) nudges scale while the user speaks. Lagoon glass on the
+   dark overlay. */
 
 .voice-orb {
-  --orb-warm: #d8764f;
+  --orb-core: #4fc3dc;
+  --orb-glow: 79 195 220;
   position: relative;
-  width: 140px;
-  height: 140px;
+  width: 148px;
+  height: 148px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1272,23 +1377,24 @@
 .voice-orb-ring,
 .voice-orb-core {
   position: absolute;
-  border-radius: 50%;
   inset: 0;
+  border-radius: 50%;
 }
 
 .voice-orb-halo {
-  background: radial-gradient(circle, rgba(216, 118, 79, 0.4) 0%, rgba(216, 118, 79, 0) 70%);
-  transition: opacity var(--dur-normal) var(--ease-standard);
+  background: radial-gradient(circle, rgb(var(--orb-glow) / 0.45) 0%, rgb(var(--orb-glow) / 0) 70%);
+  transition: opacity var(--dur-normal) var(--ease-glass);
 }
 
 .voice-orb-ring {
-  border: 1px solid rgba(216, 118, 79, 0.35);
+  border: 1px solid rgb(var(--orb-glow) / 0.4);
   opacity: 0;
 }
 
 .voice-orb-core {
-  inset: 36px;
-  background: var(--orb-warm);
+  inset: 38px;
+  background: radial-gradient(circle at 32% 28%, #c9f1fa, var(--orb-core) 45%, #0b6e8a 100%);
+  box-shadow: inset 0 2px 6px hsl(0 0% 100% / 0.6), 0 10px 40px rgb(var(--orb-glow) / 0.45);
   transform: scale(calc(1 + var(--gf-energy, 0) * 0.12));
   transition: transform 90ms linear;
   animation: orb-breathe 4.5s ease-in-out infinite;
@@ -1304,18 +1410,16 @@
   }
 }
 
-/* IDLE / ERROR: quiet, minimal presence */
 .voice-orb-idle .voice-orb-halo,
 .voice-orb-error .voice-orb-halo {
   opacity: 0.3;
 }
 
 .voice-orb-error .voice-orb-core {
-  background: #c25c49;
+  background: radial-gradient(circle at 32% 28%, #ffd2c8, #e0715c 55%, #9c3b2c 100%);
   animation: none;
 }
 
-/* LISTENING: a gentle expand/contract breathing loop */
 .voice-orb-listening .voice-orb-halo {
   opacity: 0.55;
   animation: orb-halo-pulse 2.4s ease-in-out infinite;
@@ -1326,7 +1430,6 @@
   animation: orb-ring-expand 2.4s ease-out infinite;
 }
 
-/* USER_SPEAKING: reacts to live mic volume via --gf-energy */
 .voice-orb-user-speaking .voice-orb-halo {
   opacity: calc(0.5 + var(--gf-energy, 0) * 0.4);
 }
@@ -1341,12 +1444,10 @@
   animation-delay: 0.35s;
 }
 
-/* TRANSCRIBING: a brief settle -- the halo relaxes while STT runs */
 .voice-orb-transcribing .voice-orb-halo {
   opacity: 0.35;
 }
 
-/* THINKING: a slower rotating glow -- distinct from speaking */
 .voice-orb-thinking .voice-orb-halo {
   opacity: 0.6;
   animation: orb-rotate 3s linear infinite;
@@ -1356,7 +1457,6 @@
   animation: orb-breathe 1.8s ease-in-out infinite;
 }
 
-/* AI_SPEAKING: energetic, multi-ring pulse */
 .voice-orb-ai-speaking .voice-orb-halo {
   opacity: 0.75;
 }
@@ -1375,16 +1475,15 @@
   animation: orb-breathe 0.9s ease-in-out infinite;
 }
 
-/* INTERRUPTED: a quick snap back toward listening, never jarring */
 .voice-orb-interrupted .voice-orb-halo {
   opacity: 0.45;
-  transition: opacity 120ms var(--ease-standard);
+  transition: opacity 120ms var(--ease-glass);
 }
 
 .voice-orb-interrupted .voice-orb-core {
   animation: none;
   transform: scale(0.96);
-  transition: transform 160ms var(--ease-standard);
+  transition: transform 160ms var(--ease-glass);
 }
 
 @keyframes orb-halo-pulse {
@@ -1433,53 +1532,49 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 18px;
-  border-radius: var(--radius-md);
-  background: rgba(246, 244, 239, 0.06);
-  border: 1px solid rgba(246, 244, 239, 0.1);
+  padding: 10px 20px;
+  border-radius: var(--radius-capsule);
+  background: hsl(0 0% 100% / 0.08);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.14), inset 0 0 0 1px hsl(0 0% 100% / 0.08);
   font-size: 14px;
-  font-weight: 500;
-  color: #f6f4ef;
-}
-
-.voice-state-label {
-  letter-spacing: 0.01em;
+  font-weight: 550;
+  color: #eef3f8;
 }
 
 .voice-state-dot {
-  width: 7px;
-  height: 7px;
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
-  background: rgba(246, 244, 239, 0.3);
+  background: hsl(0 0% 100% / 0.3);
   flex-shrink: 0;
 }
 
 .voice-state-listening .voice-state-dot,
 .voice-state-user_speaking .voice-state-dot {
-  background: #d8764f;
+  background: #4fc3dc;
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
 
 .voice-state-thinking .voice-state-dot {
-  background: #e29471;
+  background: #a99bf2;
   animation: pulse-dot 0.9s ease-in-out infinite;
 }
 
 .voice-state-ai_speaking .voice-state-dot {
-  background: #d8764f;
+  background: #4fc3dc;
   animation: pulse-dot 0.7s ease-in-out infinite;
 }
 
 .voice-state-error .voice-state-dot {
-  background: #c25c49;
+  background: #f08a76;
 }
 
 .voice-transcript {
   margin: 0;
-  font-size: 14.5px;
-  line-height: 1.6;
-  color: rgba(246, 244, 239, 0.72);
   max-width: 34ch;
+  font-size: 15px;
+  line-height: 1.6;
+  color: hsl(210 30% 92% / 0.78);
 }
 
 .voice-transcript-mic {
@@ -1489,29 +1584,34 @@
 
 .voice-hint {
   margin: 0;
-  font-size: 12px;
-  color: rgba(246, 244, 239, 0.38);
   max-width: 300px;
+  font-size: 12.5px;
   line-height: 1.5;
+  color: hsl(210 30% 90% / 0.5);
+}
+
+.voice-mode-panel .voice-error {
+  background: hsl(8 50% 30% / 0.4);
+  box-shadow: inset 0 0 0 1px hsl(8 70% 70% / 0.3);
+  color: #ffc6b9;
 }
 
 .voice-end-button {
   margin-top: 2px;
-  padding: 10px 22px;
-  border-radius: var(--radius-md);
-  border: 1px solid rgba(246, 244, 239, 0.18);
-  background: transparent;
-  color: #f6f4ef;
-  font-size: 13px;
-  font-weight: 500;
-  min-height: 40px;
-  transition: border-color var(--dur-micro) var(--ease-standard),
-    background var(--dur-micro) var(--ease-standard);
+  min-height: 46px;
+  padding: 0 26px;
+  border-radius: var(--radius-capsule);
+  border: none;
+  background: hsl(0 0% 100% / 0.12);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.2), inset 0 0 0 1px hsl(0 0% 100% / 0.1);
+  color: #eef3f8;
+  font-size: 14px;
+  font-weight: 600;
+  transition: background var(--dur-micro) var(--ease-glass);
 }
 
 .voice-end-button:hover {
-  border-color: rgba(246, 244, 239, 0.45);
-  background: rgba(246, 244, 239, 0.06);
+  background: hsl(0 0% 100% / 0.2);
 }
 
 /* ---------- Scrollbars ---------- */
@@ -1523,14 +1623,10 @@
 
 .chat-list::-webkit-scrollbar-thumb,
 .chat::-webkit-scrollbar-thumb {
-  background: var(--border);
-  border: 3px solid var(--bg);
+  background: hsl(215 30% 40% / 0.22);
+  border: 3px solid transparent;
+  background-clip: padding-box;
   border-radius: 999px;
-}
-
-.chat-list:hover::-webkit-scrollbar-thumb,
-.chat:hover::-webkit-scrollbar-thumb {
-  background: var(--border-strong);
 }
 
 .chat-list::-webkit-scrollbar-track,
@@ -1538,32 +1634,47 @@
   background: transparent;
 }
 
+/* ---------- Desktop: centre the composer on the chat column ---------- */
+/* The composer floats over the whole window, while the transcript
+   column centres inside the space right of the sidebar. Offsetting the
+   composer's left edge by the sidebar's footprint puts both on the
+   same axis. */
+
+@media (min-width: 769px) {
+  .input-area {
+    left: calc(var(--sidebar-w) + var(--gap));
+  }
+}
+
 /* ---------- Responsive ---------- */
-/* Header height is 60px here, so the drawer and its backdrop are
-   offset by exactly that. The previous sheet offset them by 72px and
-   also styled a .composer class that no longer exists in the JSX --
-   both corrected below. */
 
 @media (max-width: 768px) {
+  :root {
+    --gap: 10px;
+    --header-h: 54px;
+  }
+
   .sidebar-toggle {
     display: flex;
   }
 
+  /* No stacking context here, so the drawer (z 40) and its backdrop
+     (z 35) rise above the floating header (30) and composer (20). */
   .layout {
-    position: relative;
+    z-index: auto;
   }
 
   .sidebar {
     position: fixed;
-    top: 60px;
-    bottom: 0;
-    left: 0;
+    top: var(--gap);
+    bottom: var(--gap);
+    left: var(--gap);
     z-index: 40;
-    width: 272px;
-    background: var(--bg);
-    border-right: 1px solid var(--border);
-    transform: translateX(-100%);
-    transition: transform var(--dur-normal) var(--ease-standard);
+    margin: 0;
+    width: min(300px, calc(100vw - 2 * var(--gap)));
+    background: var(--pane-strong);
+    transform: translateX(calc(-100% - 2 * var(--gap)));
+    transition: transform 420ms var(--ease-glass);
   }
 
   .sidebar.open {
@@ -1573,9 +1684,11 @@
   .sidebar-backdrop {
     display: block;
     position: fixed;
-    inset: 60px 0 0 0;
-    background: rgba(26, 26, 24, 0.32);
+    inset: 0;
     z-index: 35;
+    background: hsl(215 40% 12% / 0.25);
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
   }
 
   .brand p {
@@ -1583,7 +1696,7 @@
   }
 
   .header-inner {
-    padding: 10px 14px;
+    padding: 7px 8px;
     gap: 10px;
   }
 
@@ -1592,20 +1705,38 @@
   }
 
   .chat-inner {
-    padding: 24px 16px 14px;
-    gap: 22px;
+    padding: calc(var(--gap) + var(--header-h) + 28px) 16px 156px;
+    gap: 20px;
   }
 
   .input-area {
-    padding: 10px 14px 12px;
+    padding: 0 var(--gap);
+  }
+
+  /* Touch keyboards have no Shift + Enter; the hint only adds clutter. */
+  .input-hint {
+    display: none;
+  }
+
+  .chat {
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+
+  .chat-inner {
+    padding-bottom: 112px;
   }
 
   .message.user .message-content {
     max-width: 90%;
   }
 
+  .message.assistant .bubble {
+    padding: 15px 17px;
+  }
+
   .empty-hero {
-    padding-top: 24px;
+    padding-top: 16px;
   }
 
   .voice-mode-overlay {
@@ -1617,14 +1748,12 @@
     width: 100%;
     height: 100%;
     justify-content: center;
-    border-radius: 0;
   }
 }
 
 @media (max-width: 480px) {
-  /* Three header actions plus the wordmark overflow a 390px viewport.
-     The mark alone identifies the app here; the name is in the tab
-     title and on every wider layout. */
+  /* Three header actions plus the wordmark overflow a 390px viewport;
+     the mark alone identifies the app here. */
   .brand h1,
   .brand p {
     display: none;
@@ -1635,20 +1764,12 @@
     min-width: 0;
   }
 
-  .header-inner {
-    padding: 8px 12px;
-    gap: 8px;
-  }
-
   .header-actions {
     gap: 4px;
   }
 
-  /* Reclaim horizontal room: the status pill text is redundant with
-     its colour dot on a phone, and the brand subtitle is already gone. */
   .status {
-    padding: 6px;
-    margin-right: 0;
+    padding: 7px;
   }
 
   .status-label {
@@ -1656,21 +1777,17 @@
   }
 
   .clear-button {
-    padding: 7px 9px;
-    font-size: 12px;
+    padding: 0 12px;
+    font-size: 12.5px;
   }
 
   .message.user .message-content {
     max-width: 100%;
   }
 
-  .chat-inner {
-    padding: 20px 14px 12px;
-  }
-
   .voice-orb {
-    width: 118px;
-    height: 118px;
+    width: 120px;
+    height: 120px;
   }
 
   .voice-orb-core {
@@ -1681,124 +1798,125 @@
 /* ---------- Auth ---------- */
 
 .auth-screen {
+  position: relative;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg);
   padding: 24px;
 }
 
-.auth-card {
+.auth-glass {
   width: 100%;
-  max-width: 360px;
+  max-width: 400px;
+  z-index: 1;
+}
+
+.auth-card {
   display: flex;
   flex-direction: column;
   gap: 12px;
-  padding: 30px 28px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-sm);
+  padding: 30px 28px 24px;
 }
 
 .auth-card .brand {
-  margin-bottom: 10px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid var(--border);
+  margin-bottom: 14px;
+  gap: 14px;
+}
+
+/* First contact with the brand: show the glass emblem large enough for
+   its bevels to read. */
+.auth-card .brand-icon {
+  width: 56px;
+  height: 56px;
+}
+
+.voice-mode-brand .brand-icon {
+  width: 46px;
+  height: 46px;
 }
 
 .auth-card h2 {
-  margin: 0 0 2px;
-  font-family: var(--font-serif);
-  font-size: 22px;
-  font-weight: 400;
+  margin: 0 0 4px;
+  font-size: 30px;
+  font-weight: 650;
+  letter-spacing: -0.03em;
   color: var(--text);
-  letter-spacing: -0.01em;
 }
 
 .auth-card label {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--text-muted);
   margin-bottom: -6px;
+  padding-left: 4px;
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--text-muted);
 }
 
 .auth-card input {
-  font: inherit;
-  font-size: 14px;
-  padding: 10px 12px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border-strong);
-  background: var(--surface);
+  min-height: 46px;
+  padding: 0 16px;
+  border-radius: var(--radius-control);
+  border: none;
+  background: var(--chip);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   color: var(--text);
-  transition: border-color var(--dur-micro) var(--ease-standard);
+  font-size: 15px;
+  transition: box-shadow var(--dur-micro) var(--ease-glass), background var(--dur-micro) var(--ease-glass);
 }
 
 .auth-card input:focus {
   outline: none;
-  border-color: var(--accent);
+  background: var(--chip-hover);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
 .auth-error {
-  font-size: 13px;
-  padding: 9px 12px;
-  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  border-radius: var(--radius-control);
   background: var(--error-bg);
-  border: 1px solid var(--error-rule);
+  box-shadow: inset 0 0 0 1px var(--error-rule);
   color: var(--error-text);
+  font-size: 13.5px;
 }
 
 .auth-submit {
-  margin-top: 6px;
-  padding: 11px 16px;
-  font-size: 14px;
-  font-weight: 500;
-  color: #fff;
-  background: var(--accent);
-  border: 1px solid var(--accent);
-  border-radius: var(--radius-sm);
-  transition: background var(--dur-micro) var(--ease-standard),
-    border-color var(--dur-micro) var(--ease-standard);
+  margin-top: 8px;
+  min-height: 48px;
+  border-radius: var(--radius-capsule);
+  border: none;
+  background: radial-gradient(circle at 35% 0%, var(--lagoon-glow), var(--lagoon) 75%);
+  color: var(--accent-text-on);
+  font-size: 15px;
+  font-weight: 600;
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.3), 0 8px 20px hsl(193 85% 29% / 0.28);
+  transition: transform var(--dur-micro) var(--ease-glass), opacity var(--dur-micro) var(--ease-glass);
 }
 
 .auth-submit:hover:not(:disabled) {
-  background: var(--accent-hover);
-  border-color: var(--accent-hover);
+  transform: translateY(-1px);
+}
+
+.auth-submit:active:not(:disabled) {
+  transform: scale(0.98);
 }
 
 .auth-submit:disabled {
-  opacity: 0.55;
+  opacity: 0.6;
 }
 
 .auth-switch {
-  background: none;
-  border: none;
-  color: var(--text-muted);
-  font-size: 13px;
-  font-weight: 500;
-  padding: 4px;
   align-self: center;
+  padding: 6px 10px;
+  border: none;
+  border-radius: var(--radius-capsule);
+  background: none;
+  color: var(--text-muted);
+  font-size: 13.5px;
+  font-weight: 550;
 }
 
 .auth-switch:hover {
   color: var(--accent);
-  text-decoration: underline;
-  text-underline-offset: 2px;
-}
-
-/* ---------- Composer alignment ---------- */
-/* .input-area sits outside .layout in the DOM, so its 700px inner
-   container centres on the whole window while .chat-inner centres
-   inside the main column. That left the composer visibly off-axis
-   from the transcript above it. Padding the area by one full sidebar
-   width shifts the centred container right by exactly half of it,
-   which is the offset the chat column already has -- and the same
-   figure holds whether or not .layout is capped at its max-width.
-   Below 769px the sidebar is a drawer, so no offset applies. */
-
-@media (min-width: 769px) {
-  .input-area {
-    padding-left: calc(28px + 248px);
-  }
+  background: var(--accent-soft);
 }

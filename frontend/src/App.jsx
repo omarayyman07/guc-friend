@@ -6,6 +6,9 @@ import { createRecorder, isRecordingSupported, playAudioBlob } from "./voice";
 import { parseSseChunk } from "./sse";
 import VoiceMode from "./VoiceMode";
 import { BrandMark, CloseIcon, CopyIcon, RefreshIcon, SendIcon, StopIcon } from "./Icon";
+import GlassSurface from "./components/GlassSurface";
+import LightField from "./components/LightField";
+import { gsap, prefersReducedMotion, SplitText, useGSAP, useLenis } from "./motion";
 
 // Dev talks to the separate uvicorn port. A production build defaults to
 // same-origin ("" -> "/ask"), which is what lets one service serve both
@@ -203,6 +206,10 @@ function App() {
 
   const chatEndRef = useRef(null);
   const chatScrollRef = useRef(null);
+  const chatInnerRef = useRef(null);
+  const appRef = useRef(null);
+  const heroTitleRef = useRef(null);
+  const previousMessagesRef = useRef({ chatId: null, count: 0 });
   const textareaRef = useRef(null);
   const activeChatIdRef = useRef(null);
   const streamControllerRef = useRef(null);
@@ -263,13 +270,88 @@ function App() {
     }
   }, [token]);
 
+  // Smooth wheel scrolling for the transcript (Lenis on the chat column).
+  const lenisRef = useLenis(chatScrollRef, chatInnerRef, Boolean(token));
+
+  function scrollChatToEnd() {
+    const lenis = lenisRef.current;
+
+    if (lenis) {
+      // lerp (not a fixed duration) so repeated calls while an answer
+      // streams in retarget smoothly instead of restarting.
+      lenis.scrollTo("bottom", { lerp: 0.14 });
+    } else {
+      chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
+  }
+
   useEffect(() => {
     if (!showScrollToBottom) {
-      chatEndRef.current?.scrollIntoView({
-        behavior: "smooth",
-      });
+      scrollChatToEnd();
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, isCurrentChatPending, showScrollToBottom]);
+
+  // One orchestrated entrance when the chat UI first appears: the glass
+  // panes settle in, then the empty-state question reveals word by word.
+  useGSAP(
+    () => {
+      if (!token) return undefined;
+
+      const mm = gsap.matchMedia();
+
+      mm.add("(prefers-reduced-motion: no-preference)", () => {
+        const timeline = gsap.timeline({ defaults: { ease: "power3.out", duration: 0.8 } });
+
+        timeline
+          .from(".header-glass", { y: -18, opacity: 0, clearProps: "transform,opacity" })
+          .from(".sidebar", { x: -22, opacity: 0, clearProps: "transform,opacity" }, "-=0.6")
+          .from(".composer-glass", { y: 22, opacity: 0, clearProps: "transform,opacity" }, "-=0.6");
+
+        if (heroTitleRef.current) {
+          const split = SplitText.create(heroTitleRef.current, { type: "words", mask: "words" });
+
+          timeline.from(
+            split.words,
+            { yPercent: 110, duration: 0.9, stagger: 0.06, onComplete: () => split.revert() },
+            "-=0.55"
+          );
+        }
+      });
+
+      return () => mm.revert();
+    },
+    { dependencies: [token] }
+  );
+
+  // Motion that answers an action: a message glides in only when the
+  // conversation grows by one or two in the same chat (sending, or the
+  // answer starting). Opening a chat changes activeChatId and clearing
+  // shrinks the list, so neither replays an entrance for old messages.
+  useGSAP(
+    () => {
+      const previous = previousMessagesRef.current;
+      const count = messages.length;
+      const added = count - previous.count;
+
+      previousMessagesRef.current = { chatId: activeChatId, count };
+
+      if (previous.chatId !== activeChatId || added < 1 || added > 2 || prefersReducedMotion()) return;
+
+      const nodes = gsap.utils.toArray(".chat-inner > .message", appRef.current).slice(-added);
+
+      gsap.from(nodes, {
+        y: 14,
+        opacity: 0,
+        scale: 0.985,
+        duration: 0.55,
+        ease: "power3.out",
+        stagger: 0.06,
+        clearProps: "transform,opacity",
+      });
+    },
+    { dependencies: [messages.length, activeChatId] }
+  );
 
   useEffect(() => {
     const el = chatScrollRef.current;
@@ -289,7 +371,7 @@ function App() {
   }, []);
 
   function scrollToBottom() {
-    chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    scrollChatToEnd();
     setShowScrollToBottom(false);
   }
 
@@ -1178,6 +1260,9 @@ function App() {
   if (!token) {
     return (
       <div className="auth-screen">
+        <LightField busy={authSubmitting} />
+
+        <GlassSurface className="auth-glass" borderRadius={32} backgroundOpacity={0.32} saturation={1.4}>
         <form className="auth-card" onSubmit={handleAuthSubmit}>
           <div className="brand">
             <div className="brand-icon">
@@ -1243,13 +1328,17 @@ function App() {
             {authMode === "login" ? "Need an account? Sign up" : "Already have an account? Log in"}
           </button>
         </form>
+        </GlassSurface>
       </div>
     );
   }
 
   return (
-    <div className="app">
+    <div className="app" ref={appRef}>
+      <LightField busy={isCurrentChatPending} />
+
       <header className="header">
+        <GlassSurface className="header-glass" borderRadius={999} backgroundOpacity={0.3} displace={5} saturation={1.5}>
         <div className="header-inner">
           <button
             className="sidebar-toggle"
@@ -1320,6 +1409,7 @@ function App() {
             </button>
           </div>
         </div>
+        </GlassSurface>
       </header>
 
       {voiceModeOpen && (
@@ -1500,16 +1590,16 @@ function App() {
           <div
             className="chat-inner"
             aria-live="polite"
+            ref={chatInnerRef}
           >
             {messages.length === 1 && !activeChatId && (
               <div className="empty-hero">
-                <span className="empty-hero-eyebrow">GUC FRIEND</span>
-                <h2 className="empty-hero-title">
-                  Your intelligent companion for GUC.
+                <h2 className="empty-hero-title" ref={heroTitleRef}>
+                  What do you need to know about GUC?
                 </h2>
                 <p className="empty-hero-subtitle">
-                  Ask about courses, registration, graduation, regulations,
-                  and campus life.
+                  Ask about a course, a regulation, a deadline or campus
+                  life. Answers come from GUC's own documents.
                 </p>
 
                 <div className="empty-hero-chips" aria-hidden="true">
@@ -1748,6 +1838,7 @@ function App() {
           </p>
         )}
 
+        <GlassSurface className="composer-glass" borderRadius={30} backgroundOpacity={0.42} displace={7} saturation={1.5}>
         <div className="input-container">
           {voiceConfig.stt_enabled && isRecordingSupported() && (
             recordingState === "recording" ? (
@@ -1809,11 +1900,10 @@ function App() {
             </button>
           )}
         </div>
+        </GlassSurface>
 
         <p className="input-hint">
-          Press Enter to send · Shift + Enter
-          for a new line
-       
+          Enter sends. Shift + Enter starts a new line.
         </p>
       </div>
     </div>

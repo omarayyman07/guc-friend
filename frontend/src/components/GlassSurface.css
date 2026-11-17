@@ -1,0 +1,100 @@
+/* GlassSurface -- adapted from React Bits (MIT + Commons Clause, see
+   GlassSurface.jsx). Tuned for GUC Friend: lighter outer shadows (the
+   panes float over a bright light field, not a page), and a content
+   wrapper that stays layout-neutral so the header and composer keep
+   their own flex rows. */
+
+.glass-surface {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  transition: opacity 0.26s ease-out;
+}
+
+.glass-surface__filter {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  pointer-events: none;
+  z-index: -1;
+}
+
+.glass-surface__content {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+}
+
+/* Chromium: real refraction through the SVG displacement filter. */
+.glass-surface--svg {
+  background: light-dark(hsl(0 0% 100% / calc(0.18 + var(--glass-frost, 0))), hsl(215 40% 14% / calc(0.28 + var(--glass-frost, 0))));
+  backdrop-filter: var(--filter-id) saturate(var(--glass-saturation, 1));
+  box-shadow:
+    inset 0 1px 0 0 light-dark(hsl(0 0% 100% / 0.9), hsl(0 0% 100% / 0.22)),
+    inset 0 0 0 1px light-dark(hsl(0 0% 100% / 0.45), hsl(0 0% 100% / 0.08)),
+    inset 0 0 18px 2px light-dark(hsl(0 0% 100% / 0.35), hsl(0 0% 100% / 0.05)),
+    0 1px 2px hsl(215 40% 20% / 0.06),
+    0 10px 30px hsl(215 40% 20% / 0.1);
+}
+
+/* Safari / Firefox: no SVG backdrop filters, so a frosted pane with a
+   lit rim and a diagonal sheen stands in for refraction. */
+.glass-surface--fallback {
+  background: light-dark(
+    hsl(0 0% 100% / calc(0.42 + var(--glass-frost, 0) * 0.5)),
+    hsl(215 40% 14% / calc(0.5 + var(--glass-frost, 0) * 0.3))
+  );
+  -webkit-backdrop-filter: blur(18px) saturate(calc(var(--glass-saturation, 1) * 1.6));
+  backdrop-filter: blur(18px) saturate(calc(var(--glass-saturation, 1) * 1.6));
+  box-shadow:
+    inset 0 1px 0 0 light-dark(hsl(0 0% 100% / 0.9), hsl(0 0% 100% / 0.22)),
+    inset 0 -1px 0 0 light-dark(hsl(0 0% 100% / 0.4), hsl(0 0% 100% / 0.06)),
+    0 1px 2px hsl(215 40% 20% / 0.06),
+    0 10px 30px hsl(215 40% 20% / 0.1);
+}
+
+.glass-surface__sheen,
+.glass-surface__rim {
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.glass-surface__sheen {
+  background: linear-gradient(
+    135deg,
+    light-dark(hsl(0 0% 100% / 0.45), hsl(0 0% 100% / 0.1)) 0%,
+    transparent 40%,
+    transparent 66%,
+    light-dark(hsl(0 0% 100% / 0.16), hsl(0 0% 100% / 0.04)) 100%
+  );
+}
+
+.glass-surface__rim {
+  padding: 1.5px;
+  background: linear-gradient(
+    150deg,
+    light-dark(hsl(0 0% 100% / 0.85), hsl(0 0% 100% / 0.3)),
+    light-dark(hsl(0 0% 100% / 0.12), hsl(0 0% 100% / 0.03)) 45%,
+    light-dark(hsl(0 0% 100% / 0.08), hsl(0 0% 100% / 0.02)) 60%,
+    light-dark(hsl(0 0% 100% / 0.5), hsl(0 0% 100% / 0.16))
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+}
+
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .glass-surface--fallback {
+    background: light-dark(hsl(0 0% 100% / 0.86), hsl(215 40% 14% / 0.9));
+  }
+}

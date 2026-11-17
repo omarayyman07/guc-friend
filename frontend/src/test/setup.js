@@ -7,6 +7,24 @@ if (!Element.prototype.scrollIntoView) {
   Element.prototype.scrollIntoView = () => {};
 }
 
+// jsdom has no matchMedia; GSAP's matchMedia (used to honour
+// prefers-reduced-motion) needs one. Nothing matches, like a default
+// desktop browser with no motion preference.
+if (typeof window.matchMedia !== "function") {
+  window.matchMedia = (query) => ({
+    matches: false,
+    media: query,
+    onchange: null,
+    addEventListener() {},
+    removeEventListener() {},
+    addListener() {},
+    removeListener() {},
+    dispatchEvent() {
+      return false;
+    },
+  });
+}
+
 // --- Voice: jsdom implements none of the media capture/playback APIs ---
 
 if (typeof window.URL.createObjectURL !== "function") {
