@@ -172,7 +172,9 @@ def _claim_numbers(text: str) -> set[str]:
 
     for token in _NUMBER_RE.findall(text or ""):
 
-        normalized = _NUMBER_CLEAN_RE.sub("", token)
+        # A trailing "." is the sentence ending, not a decimal point:
+        # "room C7.301." must compare equal to "C7.301" in the answer.
+        normalized = _NUMBER_CLEAN_RE.sub("", token).rstrip(".")
         digits = normalized.rstrip("%")
 
         if not digits:

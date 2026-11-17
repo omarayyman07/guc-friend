@@ -1,0 +1,6 @@
+exchangelib==5.6.0
+keyring==25.7.0
+httpx==0.28.1
+pypdf==7.1.0
+python-docx==1.2.0
+pytest==9.2.0

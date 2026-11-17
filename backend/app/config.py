@@ -318,6 +318,21 @@ VOICE_MAX_SESSION_TURNS = int(os.getenv("VOICE_MAX_SESSION_TURNS", "60"))
 # minute, so 60/min leaves headroom without being an abuse ceiling.
 RATE_LIMIT_VOICE_PER_MINUTE = int(os.getenv("RATE_LIMIT_VOICE_PER_MINUTE", "60"))
 
+# Personal GUC inbox sync (see docs/superpowers/specs/2026-11-17-guc-email-sync-design.md).
+# The standalone agent in mail_agent/ reads the mailbox on the owner's own
+# computer and pushes email text here with a revocable ingest token -- the
+# backend never holds a GUC credential. Pilot gate: only these GUC Friend
+# account emails may use it; empty means the feature is off for everyone.
+MAIL_SYNC_ALLOWED_EMAILS = {
+    email.strip().lower()
+    for email in os.getenv("MAIL_SYNC_ALLOWED_EMAILS", "").split(",")
+    if email.strip()
+}
+MAIL_MIN_RELEVANCE = float(os.getenv("MAIL_MIN_RELEVANCE", "0.55"))
+MAIL_TOP_K = int(os.getenv("MAIL_TOP_K", "4"))
+MAIL_CONTEXT_MAX_CHARS = int(os.getenv("MAIL_CONTEXT_MAX_CHARS", "3000"))
+RATE_LIMIT_MAIL_INGEST_PER_MINUTE = int(os.getenv("RATE_LIMIT_MAIL_INGEST_PER_MINUTE", "30"))
+
 
 RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
 PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)

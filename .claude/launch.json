@@ -8,6 +8,12 @@
       "port": 8000
     },
     {
+      "name": "backend-mail-pilot",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "set MAIL_SYNC_ALLOWED_EMAILS=inbox-ui-check@guc-friend.test&& .venv\\Scripts\\python.exe -m uvicorn app.main:app --app-dir backend --port 8000"],
+      "port": 8000
+    },
+    {
       "name": "frontend",
       "runtimeExecutable": "npm",
       "runtimeArgs": ["--prefix", "frontend", "run", "dev"],

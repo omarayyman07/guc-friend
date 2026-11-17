@@ -12,6 +12,7 @@ from .models import ContextResolution, Intent, IntentResult
 from .planning.planner import Planner
 from .tools.calculator import CalculatorTool
 from .tools.knowledge_search import KnowledgeSearchTool
+from .tools.mail_search import MailSearchTool
 from .tools.memory_search import MemorySearchTool
 from .tools.models import ToolRequest
 from .tools.registry import ToolCallBudget, ToolRegistry
@@ -26,6 +27,8 @@ from ..config import (
 )
 from ..llm.streaming import stream_answer
 from ..memory import policy as memory_policy
+from ..mail.models import MailContext
+from ..mail.service import MAIL_BLOCK_HEADER
 from ..memory.models import MemoryContext
 from ..observability.logging import get_logger
 
@@ -82,6 +85,23 @@ def _build_memory_guidance(memory_context: MemoryContext | None) -> str | None:
         return None
 
     return f"{memory_policy.MEMORY_BLOCK_HEADER}\n{memory_context.context_text}"
+
+
+def _build_mail_guidance(mail_context: MailContext | None) -> str | None:
+    """The user's own synced GUC email, in its own labelled data block -- never mixed into document evidence."""
+
+    if not mail_context or not mail_context.context_text:
+        return None
+
+    return f"{MAIL_BLOCK_HEADER}\n{mail_context.context_text}"
+
+
+def _join_blocks(*blocks: str | None) -> str | None:
+    """Joins the non-empty prompt/evidence blocks; None when there are none."""
+
+    present = [block for block in blocks if block]
+
+    return "\n\n".join(present) if present else None
 
 
 def _merge_plan_memory(memory_context: MemoryContext | None, snippets: list[str]) -> MemoryContext:
@@ -193,12 +213,13 @@ class Orchestrator:
     wrappers that call process_message() / process_message_stream().
     """
 
-    def __init__(self, chat_service, retriever, reranker, llm, memory_service=None):
+    def __init__(self, chat_service, retriever, reranker, llm, memory_service=None, mail_service=None):
         self.chat_service = chat_service
         self.retriever = retriever
         self.reranker = reranker
         self.llm = llm
         self.memory_service = memory_service
+        self.mail_service = mail_service
 
         self.tool_registry = ToolRegistry()
         self.tool_registry.register(KnowledgeSearchTool(retriever, reranker, RERANK_TOP_K))
@@ -206,6 +227,9 @@ class Orchestrator:
 
         if memory_service is not None:
             self.tool_registry.register(MemorySearchTool(memory_service))
+
+        if mail_service is not None:
+            self.tool_registry.register(MailSearchTool(mail_service))
 
         self.knowledge_search = self.tool_registry.get("knowledge_search")
         self.calculator = self.tool_registry.get("calculator")
@@ -616,6 +640,39 @@ class Orchestrator:
 
         return tool_result.result
 
+    def _retrieve_mail(
+        self,
+        user_id: str | None,
+        question: str,
+        log_extra: dict,
+        request_id: str | None = None,
+        budget: ToolCallBudget | None = None,
+    ) -> MailContext:
+        """
+        The user's own synced GUC email relevant to the question. Same
+        placement as _retrieve_memories (knowledge/comparison branch
+        only), so shortcut pipelines never pay for it. Never raises: a
+        failed search just means no mail evidence.
+        """
+
+        if self.mail_service is None or self.tool_registry.get("mail_search") is None or not user_id:
+            return MailContext()
+
+        tool_result = self.tool_registry.execute(
+            ToolRequest(
+                tool_name="mail_search",
+                arguments={"user_id": user_id, "query": question},
+                request_id=request_id,
+                log_extra=log_extra,
+            ),
+            budget=budget,
+        )
+
+        if not tool_result.success or tool_result.result is None:
+            return MailContext()
+
+        return tool_result.result
+
     def _insufficient_evidence(self, context: dict) -> bool:
         """
         A real, score-based "no reliable answer" gate (Section 19),
@@ -795,6 +852,9 @@ class Orchestrator:
         memory_context = self._retrieve_memories(
             user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
         )
+        mail_context = self._retrieve_mail(
+            user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
+        )
 
         logger.info("retrieval_started", extra=log_extra)
         retrieval_start = time.monotonic()
@@ -819,7 +879,7 @@ class Orchestrator:
 
         self._record_analytics(extraction_context)
 
-        if not documents:
+        if not documents and not mail_context.citations:
 
             result = self._save_and_finish(
                 chat_id,
@@ -847,7 +907,7 @@ class Orchestrator:
 
         context = build_context(documents)
 
-        if self._insufficient_evidence(context):
+        if self._insufficient_evidence(context) and not mail_context.citations:
 
             result = self._save_and_finish(
                 chat_id,
@@ -875,7 +935,7 @@ class Orchestrator:
             return result
 
         pipeline_guidance = COMPARISON_GUIDANCE if pipeline == PIPELINE_COMPARISON else None
-        memory_guidance = _build_memory_guidance(memory_context)
+        memory_guidance = _join_blocks(_build_memory_guidance(memory_context), _build_mail_guidance(mail_context))
         dialogue_guidance = select_dialogue_guidance(build_conversation_state(recent_history))
         base_instructions = self._build_extra_instructions(
             summary, pipeline_guidance=pipeline_guidance, memory_guidance=memory_guidance,
@@ -888,7 +948,8 @@ class Orchestrator:
         try:
             answer, verification_result = self._generate_with_verification(
                 question, context["context_text"], recent_history, base_instructions, summary,
-                pipeline_guidance, context["resolved_evidence"], memory_context.context_text if memory_context else None,
+                pipeline_guidance, context["resolved_evidence"],
+                _join_blocks(memory_context.context_text if memory_context else None, mail_context.context_text),
                 memory_guidance, request_id, log_extra, resolution.resolved_question,
             )
         except Exception as error:
@@ -905,7 +966,7 @@ class Orchestrator:
         logger.info("generation_completed", extra={**log_extra, "verification": verification_dict["status"]})
 
         sources = (
-            build_citations(context["resolved_evidence"])
+            build_citations(context["resolved_evidence"]) + mail_context.citations
             if verification_result.recommended_action != RecommendedAction.FALLBACK
             else []
         )
@@ -1148,6 +1209,9 @@ class Orchestrator:
         memory_context = self._retrieve_memories(
             user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
         )
+        mail_context = self._retrieve_mail(
+            user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
+        )
 
         logger.info("retrieval_started", extra=log_extra)
         retrieval_start = time.monotonic()
@@ -1174,7 +1238,7 @@ class Orchestrator:
 
         self._record_analytics(extraction_context)
 
-        if not documents:
+        if not documents and not mail_context.citations:
 
             yield "token", NO_INFORMATION_ANSWER
 
@@ -1205,7 +1269,7 @@ class Orchestrator:
 
         context = build_context(documents)
 
-        if self._insufficient_evidence(context):
+        if self._insufficient_evidence(context) and not mail_context.citations:
 
             yield "token", NO_INFORMATION_ANSWER
 
@@ -1236,7 +1300,7 @@ class Orchestrator:
             return
 
         pipeline_guidance = COMPARISON_GUIDANCE if pipeline == PIPELINE_COMPARISON else None
-        memory_guidance = _build_memory_guidance(memory_context)
+        memory_guidance = _join_blocks(_build_memory_guidance(memory_context), _build_mail_guidance(mail_context))
         dialogue_guidance = select_dialogue_guidance(build_conversation_state(recent_history))
         extra_instructions = self._build_extra_instructions(
             summary, pipeline_guidance=pipeline_guidance, memory_guidance=memory_guidance,
@@ -1282,7 +1346,7 @@ class Orchestrator:
             question=resolution.resolved_question,
             answer=full_answer,
             evidence_documents=context["resolved_evidence"],
-            memory_text=memory_context.context_text if memory_context else None,
+            memory_text=_join_blocks(memory_context.context_text if memory_context else None, mail_context.context_text),
         )
         verification_logger.info(
             "verification_completed",
@@ -1291,7 +1355,7 @@ class Orchestrator:
 
         verification_dict = verification_result.legacy_dict()
         conf = {"level": verification_result.confidence}
-        sources = build_citations(context["resolved_evidence"])
+        sources = build_citations(context["resolved_evidence"]) + mail_context.citations
 
         logger.info("generation_completed", extra={**log_extra, "verification": verification_dict["status"]})
 

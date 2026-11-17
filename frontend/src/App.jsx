@@ -5,6 +5,7 @@ import "./App.css";
 import { createRecorder, isRecordingSupported, playAudioBlob } from "./voice";
 import { parseSseChunk } from "./sse";
 import VoiceMode from "./VoiceMode";
+import InboxPanel from "./InboxPanel";
 import { BrandMark, CloseIcon, CopyIcon, RefreshIcon, SendIcon, StopIcon } from "./Icon";
 import GlassSurface from "./components/GlassSurface";
 import LightField from "./components/LightField";
@@ -202,6 +203,11 @@ function App() {
   const [voiceError, setVoiceError] = useState("");
   const [speakingKey, setSpeakingKey] = useState(null);
   const [voiceModeOpen, setVoiceModeOpen] = useState(false);
+
+  // GUC inbox sync (personal mail agent): the header button only appears
+  // for accounts the backend has enabled it for (GET /mail/status).
+  const [mailAvailable, setMailAvailable] = useState(false);
+  const [inboxOpen, setInboxOpen] = useState(false);
   const messagesRef = useRef(messages);
 
   const chatEndRef = useRef(null);
@@ -379,6 +385,20 @@ function App() {
     await checkBackend();
     await loadChats();
     await loadVoiceConfig();
+    await loadMailStatus();
+  }
+
+  async function loadMailStatus() {
+    try {
+      const response = await fetchWithTimeout(`${API_URL}/mail/status`);
+
+      if (response.ok) {
+        const body = await response.json();
+        setMailAvailable(Boolean(body.available));
+      }
+    } catch {
+      // Inbox sync is optional -- no button this session.
+    }
   }
 
   async function loadVoiceConfig() {
@@ -1392,6 +1412,16 @@ function App() {
               </button>
             )}
 
+            {mailAvailable && (
+              <button
+                className="clear-button"
+                onClick={() => setInboxOpen(true)}
+                aria-label="Open GUC inbox"
+              >
+                Inbox
+              </button>
+            )}
+
             <button
               className="clear-button"
               onClick={clearCurrentChat}
@@ -1429,6 +1459,13 @@ function App() {
           onAssistantError={voiceAssistantError}
           onChatCreated={voiceChatCreated}
           onClose={() => setVoiceModeOpen(false)}
+        />
+      )}
+
+      {inboxOpen && (
+        <InboxPanel
+          request={(path, options) => fetchWithTimeout(`${API_URL}${path}`, options)}
+          onClose={() => setInboxOpen(false)}
         />
       )}
 

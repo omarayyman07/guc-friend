@@ -371,3 +371,16 @@ def test_space_separated_thousands_is_one_number_not_two():
     assert result.hallucination_detected is False
     assert "number_mismatch" not in result.issues
     assert result.passed is True
+
+
+def test_number_ending_a_sentence_still_matches():
+    # "...in room C7.301." used to extract as "301." (sentence period kept),
+    # so an answer saying "C7.301" was flagged as a fabricated number.
+    service = VerificationService()
+    evidence = [{"text": "Quiz 2 for CSEN 401 is moved to Sunday at 10:00 in room C7.301.", "document": "e", "page": None}]
+    result = service.verify(
+        question="Where is the CSEN 401 quiz 2?",
+        answer="CSEN 401 Quiz 2 is now in room C7.301 on Sunday at 10:00",
+        evidence_documents=evidence,
+    )
+    assert "number_mismatch" not in result.issues

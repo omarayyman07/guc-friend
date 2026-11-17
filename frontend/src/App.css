@@ -1920,3 +1920,168 @@
   color: var(--accent);
   background: var(--accent-soft);
 }
+
+/* ---------- GUC inbox panel (personal mail sync agent) ---------- */
+/* A plain frosted sheet over a dimmed field: it's a settings surface,
+   so it reads like an answer sheet rather than the voice-mode stage. */
+
+.inbox-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: hsl(212 40% 12% / 0.35);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  animation: overlay-in var(--dur-normal) var(--ease-glass) both;
+}
+
+.inbox-panel {
+  width: 100%;
+  max-width: 520px;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  padding: 24px;
+  border-radius: var(--radius-sheet);
+  background: var(--sheet);
+  -webkit-backdrop-filter: var(--blur-sheet);
+  backdrop-filter: var(--blur-sheet);
+  border: 1px solid var(--edge-soft);
+  box-shadow: var(--lift), var(--highlight);
+  color: var(--text);
+}
+
+.inbox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.inbox-header h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.inbox-intro,
+.inbox-hint,
+.inbox-stats {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--text-muted);
+}
+
+.inbox-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.inbox-stats strong {
+  color: var(--text);
+}
+
+.inbox-error {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--error-bg);
+  border: 1px solid var(--error-rule);
+  color: var(--error-text);
+  font-size: 13.5px;
+}
+
+.inbox-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--radius-control);
+  background: var(--accent-soft);
+  font-size: 13.5px;
+}
+
+.inbox-token {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.inbox-token label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inbox-token-row {
+  display: flex;
+  gap: 8px;
+}
+
+.inbox-token-row input {
+  flex: 1;
+  min-width: 0;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--hairline);
+  background: var(--chip);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+}
+
+.inbox-steps {
+  margin: 0;
+  padding-left: 20px;
+  font-size: 13.5px;
+  line-height: 1.6;
+}
+
+.inbox-steps code {
+  font-size: 12.5px;
+}
+
+.inbox-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inbox-actions .new-chat-button {
+  width: auto;
+}
+
+.inbox-danger {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: var(--gap);
+  border-top: 1px solid var(--hairline);
+}
+
+.inbox-danger p {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.inbox-delete-button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: var(--radius-capsule);
+  border: none;
+  background: var(--signal-red);
+  color: #ffffff;
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.inbox-delete-button:disabled {
+  opacity: 0.6;
+}

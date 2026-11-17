@@ -4781,3 +4781,129 @@ regressions covering each defect above). Deterministic backend suite:
   questions retrieve correctly. Genuinely ambiguous questions across 16
   enrolled courses arguably deserve a clarification prompt rather than a
   guess -- not built.
+
+---
+
+# GUC INBOX SYNC: PERSONAL MAIL AGENT (appended after the 2026-11-17 pass)
+
+Design: `docs/superpowers/specs/2026-11-17-guc-email-sync-design.md`.
+Plan: `docs/superpowers/plans/2026-11-17-guc-inbox-sync-agent.md`.
+
+## Why an agent on the student's PC
+
+GUC student mail is on GUC's own **Exchange Server 2019 CU15**
+(`mail.guc.edu.eg`). There's no Microsoft 365 mailbox, IMAP/POP3 are
+closed from outside, and EWS accepts NTLM only. EWS advertises a `Bearer`
+challenge, but no issuer is configured; AD FS OAuth would need GUC IT.
+
+The owner explicitly rejected storing a GUC password, or any
+password-equivalent (NT hash / pass-the-hash), on the backend. **Never
+implement either.** The chosen design is a standalone, deterministic
+Python agent (`mail_agent/`) on the owner's own Windows PC:
+- the password lives in Windows Credential Manager (`keyring`);
+- the agent reads the Inbox over EWS, read-only;
+- it pushes text to GUC Friend with a revocable ingest token.
+
+**The GUC password never reaches the backend.**
+
+## Backend (`backend/app/mail/`)
+
+- `MailDatabase`: `mail_ingest_tokens` (SHA-256 only, one active per
+  user), `mail_messages` (`UNIQUE(user_id, external_id)`) and
+  `mail_chunks` (float32 BLOB embeddings), all in `guc_friend.db`.
+  Never in `chroma_db/` or `knowledge_index.db`, and every query is
+  scoped by `user_id`.
+- `MailService`: ingest → chunk → embed with the already-loaded model.
+  Search is a numpy cosine scan over one user's chunks with a per-user
+  cache. Relevance needs score ≥ `MAIL_MIN_RELEVANCE` (0.55) **and**
+  either a shared keyword or score ≥ 0.75. A course-code mismatch
+  (CSEN 301 vs CSEN 401) always excludes, because bge-small rated
+  unrelated GUC questions 0.58–0.65 against an email (measured).
+- Routes:
+  - `GET /mail/status`, `POST /mail/token` (shown once, revokes the
+    old one), `DELETE /mail/token`, and `DELETE /mail` (deletes all mail
+    **and** revokes the token);
+  - agent-only `GET /mail/ingest/ping` and `POST /mail/ingest` (≤20
+    emails; body ≤50k, attachment text ≤100k, ≤10 attachments).
+  - The ingest token works **only** on the two ingest routes, and a JWT
+    is rejected there (`app/mail/dependencies.py`).
+- Pilot gate: `MAIL_SYNC_ALLOWED_EMAILS` (GUC Friend account emails).
+  Empty = off. Ingest re-checks it too.
+- Orchestrator: `mail_search` tool (knowledge/comparison pipelines only).
+  - Mail goes in its own `MAIL_BLOCK_HEADER` block (data, not
+    instructions), merged into the memory-guidance channel, and mail text
+    joins the verification pool.
+  - Mail evidence counts for the no-documents / insufficient-evidence
+    gates.
+  - Email citations `{type:"email", document: subject, sender,
+    received_at, page:null}` are appended to `sources`; the `/ask`
+    `Source` model gained optional `type`/`sender`/`received_at`, omitted from JSON when empty so document sources keep their exact old shape.
+- **Bug fixed in passing (`app/ai/verification/service.py`):** a number
+  ending a sentence kept its period ("C7.301." → `301.`), so a correct
+  answer citing "C7.301" was flagged `number_mismatch` and replaced by
+  the fallback. Now `.rstrip(".")`.
+
+## Frontend
+
+- `src/InboxPanel.jsx` is opened by an "Inbox" header button shown only
+  when `/mail/status.available`.
+  - It covers: create token (shown once, plus setup steps), replace,
+    revoke, and "Delete all my email data" with an inline confirmation.
+- Sources are still **not displayed** anywhere, a deliberate existing
+  product choice (`App.test.jsx` asserts it). The answer names the
+  sender and date itself.
+
+## Agent (`mail_agent/`, own venv and `requirements.txt`)
+
+`python -m guc_mail_agent setup | once | run | status | forget |
+install-task | uninstall-task`.
+- **Import and sync:** an initial import over `history_days` (default
+  180), then incremental every 120 s from high-water mark − 10 min.
+  - Already-uploaded ids are tracked locally, so mail is never
+    re-downloaded.
+  - Extending `history_days` triggers a one-time backfill.
+  - At most 200 items per cycle.
+  - A 422 batch is retried one by one, and only the bad email is
+    skipped.
+- **Lockout guard:** one rejected sign-in sets `needs_reconnect`, and the
+  agent never signs in again until `setup`. exchangelib runs with
+  `FailFast` (no retries). `setup` stores nothing if GUC rejects the
+  password.
+- **Attachments:** PDF/DOCX text, in memory, ≤15 MB.
+- **Logs:** counts only, with third-party loggers at WARNING.
+- **Task Scheduler:** at logon, restart every 1 min × 999, `pythonw -m
+  guc_mail_agent run`.
+
+## Testing
+
+- Backend:
+  - `test_mail_database.py` (6), `test_mail_service.py` (15),
+    `test_mail_api.py` (9), `test_orchestrator_mail.py` (3, real Groq for
+    one assertion; skips on a generation failure);
+  - +1 verification regression test.
+- Agent:
+  - `mail_agent/tests` (30) with a fake keyring, no network;
+  - `tests/test_end_to_end.py` (2), which needs the backend venv.
+- Frontend: `InboxPanel.test.jsx` (6) + 2 App tests (66 total).
+- Live (local): agent `SyncEngine` + `Uploader` over real HTTP into
+  uvicorn.
+  - 2 emails were uploaded and the 400-day-old one skipped; a re-run sent
+    nothing.
+  - The UI answered a question only a `.docx` attachment contained
+    (verification PASS/HIGH).
+  - Delete-all through the UI left 0 emails and the agent token at 401.
+- **Not verified:** the real EWS sign-in against `mail.guc.edu.eg` (it
+  needs the owner to type their own password into `setup`), and the
+  username format (UPN vs `DOMAIN\user`).
+
+## Deferred / known limits
+
+- **Sign-up email code:** Ample email is enabled, but `can_send:false`
+  (`paid_plan_required`). The owner must approve a paid plan first.
+- **Deploying to Ample:** not done. The new SQLite-opening file
+  `app/mail/database.py` needs a `sqlite_paths` key in Ample's
+  `ample.toml`, plus the `MAIL_SYNC_ALLOWED_EMAILS` env var.
+- Deleted emails aren't mirrored.
+- Inbox folder only.
+- Search can pull in a second email from the same course that the answer
+  doesn't use (it's still put in the prompt and cited).

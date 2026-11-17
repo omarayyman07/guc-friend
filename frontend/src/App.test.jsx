@@ -299,6 +299,41 @@ describe("App", () => {
     expect(screen.queryByText(/MATH301_Winter2025/)).not.toBeInTheDocument();
   });
 
+  it("hides the GUC inbox button when inbox sync isn't available", async () => {
+    global.fetch = mockFetchRouter([
+      { method: "GET", match: (url) => url.endsWith("/health"), respond: () => jsonResponse({ status: "healthy" }) },
+      { method: "GET", match: (url) => url.endsWith("/chats"), respond: () => jsonResponse({ chats: [] }) },
+      { method: "GET", match: (url) => url.endsWith("/mail/status"), respond: () => jsonResponse({ available: false }) },
+    ]);
+
+    render(<App />);
+
+    await screen.findByPlaceholderText("Ask GUC Friend...");
+    await waitFor(() =>
+      expect(global.fetch).toHaveBeenCalledWith(expect.stringMatching(/\/mail\/status$/), expect.anything())
+    );
+    expect(screen.queryByRole("button", { name: /GUC inbox/ })).not.toBeInTheDocument();
+  });
+
+  it("opens the GUC inbox panel when inbox sync is available", async () => {
+    const status = {
+      available: true, token_active: false, token_created_at: null, token_last_used_at: null,
+      message_count: 0, last_ingest_at: null,
+    };
+    global.fetch = mockFetchRouter([
+      { method: "GET", match: (url) => url.endsWith("/health"), respond: () => jsonResponse({ status: "healthy" }) },
+      { method: "GET", match: (url) => url.endsWith("/chats"), respond: () => jsonResponse({ chats: [] }) },
+      { method: "GET", match: (url) => url.endsWith("/mail/status"), respond: () => jsonResponse(status) },
+    ]);
+
+    render(<App />);
+
+    fireEvent.click(await screen.findByRole("button", { name: "Open GUC inbox" }));
+
+    expect(await screen.findByRole("dialog", { name: "GUC inbox" })).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Create agent token" })).toBeInTheDocument();
+  });
+
   it("shows the server's daily-limit message when a question is refused with 429", async () => {
     const limitMessage =
       "You've reached the limit of 30 questions in 24 hours. Please try again later. Your chats are saved.";

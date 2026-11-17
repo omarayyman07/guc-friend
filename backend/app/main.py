@@ -6,7 +6,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_serializer
 
 from .ai.orchestrator import Orchestrator
 from .auth.database import UserDatabase
@@ -31,6 +31,9 @@ from .core.analytics import AnalyticsDatabase
 from .core.rate_limit import rate_limit
 from .core.request_context import RequestIDMiddleware, register_error_handlers
 from .llm.provider import LLMProvider
+from .mail.dependencies import get_ingest_user, set_mail_service
+from .mail.models import IngestBatch
+from .mail.service import MailService
 from .memory.models import MemoryRecord
 from .memory.service import MemoryService
 from .observability.logging import get_logger
@@ -86,6 +89,21 @@ class Source(BaseModel):
     # "page_1_chunk_0"); newer ones use a plain int. Accept both.
     chunk_id: int | str | None = None
     relevance: float | None = None
+    # Email citations (the user's own synced GUC inbox): type="email",
+    # document = subject. Absent for ordinary document sources.
+    type: str | None = None
+    sender: str | None = None
+    received_at: str | None = None
+
+    @model_serializer(mode="wrap")
+    def _omit_absent_email_fields(self, handler):
+        # Document sources keep their exact pre-existing shape (no null
+        # email keys), so /ask still matches what the chat stores.
+        data = handler(self)
+        for key in ("type", "sender", "received_at"):
+            if data.get(key) is None:
+                data.pop(key, None)
+        return data
 
 
 class Verification(BaseModel):
@@ -153,12 +171,18 @@ memory_service = MemoryService(
     llm_client=llm.client,
 )
 
+# Per-user GUC email pushed by the owner's mail sync agent (mail_agent/).
+# Reuses the already-loaded embedding model; holds no GUC credential.
+mail_service = MailService(embedding_model=retriever.embedding_model)
+set_mail_service(mail_service)
+
 orchestrator = Orchestrator(
     chat_service=chat_service,
     retriever=retriever,
     reranker=reranker,
     llm=llm,
     memory_service=memory_service,
+    mail_service=mail_service,
 )
 
 print("Initializing auth...")
@@ -657,6 +681,88 @@ def delete_all_memory(
         "message": "All memories deleted.",
         "count": count,
     }
+
+
+# =========================================================
+# GUC INBOX (personal mail sync agent)
+# =========================================================
+# The agent runs on the student's own computer, reads their mailbox
+# there, and pushes email text here with a revocable ingest token. The
+# backend never receives or stores a GUC credential. See
+# docs/superpowers/specs/2026-11-17-guc-email-sync-design.md.
+
+
+def _require_mail_allowed(user: UserPublic) -> None:
+    if not mail_service.is_allowed(user.email):
+        raise HTTPException(status_code=403, detail="GUC inbox sync isn't enabled for this account.")
+
+
+@app.get("/mail/status")
+def mail_status(
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("api")),
+):
+
+    if not mail_service.is_allowed(current_user.email):
+        return {"available": False}
+
+    return {"available": True, **mail_service.status(current_user.id)}
+
+
+@app.post("/mail/token")
+def create_mail_token(
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("api")),
+):
+    """Issues a new agent token (shown once) and revokes any previous one."""
+
+    _require_mail_allowed(current_user)
+
+    return {"token": mail_service.database.create_token(current_user.id)}
+
+
+@app.delete("/mail/token")
+def revoke_mail_token(
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("api")),
+):
+
+    return {"revoked": mail_service.database.revoke_tokens(current_user.id)}
+
+
+@app.delete("/mail")
+def delete_all_mail(
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("api")),
+):
+    """Deletes every synced email of this user and revokes the agent token, so the agent can't silently refill it."""
+
+    mail_service.database.revoke_tokens(current_user.id)
+
+    return mail_service.delete_all(current_user.id)
+
+
+def _ingest_user_still_allowed(user_id: str) -> None:
+    user = auth_service.get_user(user_id)
+
+    if user is None or not mail_service.is_allowed(user.email):
+        raise HTTPException(status_code=403, detail="GUC inbox sync isn't enabled for this account.")
+
+
+@app.get("/mail/ingest/ping")
+def mail_ingest_ping(user_id: str = Depends(get_ingest_user)):
+
+    _ingest_user_still_allowed(user_id)
+
+    return {"ok": True}
+
+
+@app.post("/mail/ingest")
+def mail_ingest(batch: IngestBatch, user_id: str = Depends(get_ingest_user)):
+
+    _ingest_user_still_allowed(user_id)
+
+    return mail_service.ingest(user_id, batch)
 
 
 # =========================================================
