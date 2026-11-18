@@ -93,3 +93,45 @@ class AgentConfig:
             raise ConfigError("Not set up yet. Run: python -m guc_mail_agent setup")
 
         return cls(**json.loads(target.read_text(encoding="utf-8"))).validate()
+
+
+def relay_config_path() -> Path:
+    return config_dir() / "relay.json"
+
+
+@dataclass
+class RelayConfig:
+    """Settings for the import relay (see relay.py). The relay token itself is in Credential Manager; only its hash is here."""
+
+    server_url: str
+    token_sha256: str
+    ews_server: str = "mail.guc.edu.eg"
+
+    def validate(self) -> "RelayConfig":
+
+        parsed = urlparse(self.server_url)
+
+        if parsed.scheme == "http" and parsed.hostname not in _LOCAL_HOSTS:
+            raise ConfigError("server_url must use https:// (plain http is only allowed for localhost testing).")
+
+        if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+            raise ConfigError("server_url must be a full URL such as https://example.ample.run")
+
+        return self
+
+    @property
+    def base_url(self) -> str:
+        return self.server_url.rstrip("/")
+
+    def save(self, path: Path | None = None) -> None:
+        self.validate()
+        (path or relay_config_path()).write_text(json.dumps(asdict(self), indent=2), encoding="utf-8")
+
+    @classmethod
+    def load(cls, path: Path | None = None) -> "RelayConfig":
+        target = path or relay_config_path()
+
+        if not target.exists():
+            raise ConfigError("Relay not set up yet. Run: python -m guc_mail_agent relay-setup")
+
+        return cls(**json.loads(target.read_text(encoding="utf-8"))).validate()

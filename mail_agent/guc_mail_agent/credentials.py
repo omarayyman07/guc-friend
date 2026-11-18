@@ -9,6 +9,7 @@ import keyring
 
 SERVICE_NAME = "GUC Friend Mail Agent"
 _TOKEN_KEY = "ingest-token"
+_RELAY_TOKEN_KEY = "relay-token"
 
 
 class InsecureKeyringError(RuntimeError):
@@ -53,6 +54,21 @@ def set_ingest_token(token: str) -> None:
 
 def get_ingest_token() -> str | None:
     return keyring.get_password(SERVICE_NAME, _TOKEN_KEY)
+
+
+def set_relay_token(token: str) -> None:
+    keyring.set_password(SERVICE_NAME, _RELAY_TOKEN_KEY, token)
+
+
+def get_relay_token() -> str | None:
+    return keyring.get_password(SERVICE_NAME, _RELAY_TOKEN_KEY)
+
+
+def forget_relay() -> None:
+    try:
+        keyring.delete_password(SERVICE_NAME, _RELAY_TOKEN_KEY)
+    except keyring.errors.PasswordDeleteError:
+        pass
 
 
 def forget(username: str) -> None:

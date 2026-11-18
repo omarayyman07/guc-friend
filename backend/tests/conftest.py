@@ -30,6 +30,7 @@ import os
 os.environ.setdefault("RATE_LIMIT_AI_PER_MINUTE", "100000")
 os.environ.setdefault("RATE_LIMIT_API_PER_MINUTE", "100000")
 os.environ.setdefault("RATE_LIMIT_AUTH_PER_MINUTE", "100000")
+os.environ.setdefault("RATE_LIMIT_MAIL_IMPORT_PER_MINUTE", "100000")
 
 import pytest
 

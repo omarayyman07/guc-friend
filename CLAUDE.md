@@ -4900,10 +4900,99 @@ install-task | uninstall-task`.
 
 - **Sign-up email code:** Ample email is enabled, but `can_send:false`
   (`paid_plan_required`). The owner must approve a paid plan first.
-- **Deploying to Ample:** not done. The new SQLite-opening file
-  `app/mail/database.py` needs a `sqlite_paths` key in Ample's
-  `ample.toml`, plus the `MAIL_SYNC_ALLOWED_EMAILS` env var.
+- **Deployed to Ample on 2026-11-18**, with a `sqlite_paths` key for
+  `app/mail/database.py` and the `MAIL_SYNC_ALLOWED_EMAILS` env var.
 - Deleted emails aren't mirrored.
 - Inbox folder only.
 - Search can pull in a second email from the same course that the answer
   doesn't use (it's still put in the prompt and cited).
+
+## Website import via an Egypt relay (appended 2026-11-18)
+
+The owner wanted students to type their GUC email and password into the
+site and have the last 3 months imported, with nothing to install.
+
+**GUC's mail server doesn't answer the Ample host** (US egress IP
+104.156.229.161). Measured from `srv_4b213148`:
+- `mail.guc.edu.eg` times out at 20, 25 and 60 s;
+- `student.guc.edu.eg`, `www.guc.edu.eg`, Groq and example.com all
+  answer;
+- DNS resolves fine.
+
+From the owner's PC in Egypt, mail answers at once. Signing in to the
+student portal first doesn't help: it's a separate server (.181 vs .162).
+So the server never talks to GUC mail itself.
+
+- **`backend/app/mail/relay.py` (`ImportRelay`)** keeps import jobs **in
+  memory only**. That works because uvicorn runs a single worker (see
+  `start.sh`).
+  - **Routes for students:** `POST /mail/import` takes `{guc_email,
+    password (SecretStr), months 1-6}`; it needs the JWT, the allowlist and
+    the `mail_import` rate tier (3/min). `GET /mail/import` returns the job
+    status.
+  - **Routes for the relay:** `POST /mail/relay/claim` (long-poll ≤25 s),
+    `POST /mail/relay/jobs/{id}/emails` (an `IngestBatch` written into the
+    job's user) and `POST /mail/relay/jobs/{id}/finish`.
+  - **Relay token:** the relay authenticates with `gfr_...`. The server
+    knows only its SHA-256 (`MAIL_RELAY_TOKEN_SHA256`); empty means the
+    feature is off.
+  - **Password handling:** the password goes to the relay exactly once, on
+    claim, and is wiped in that same step. An unclaimed job fails after
+    90 s and is wiped too, and a restart drops all jobs.
+  - **Refusals and cancel:** `/mail/import` returns 503 while the relay
+    hasn't polled in 60 s, so the password isn't sent then. Delete-all
+    cancels a running import.
+  - `/mail/status` gained `import_available`, `import_helper_online` and
+    `import_job`.
+- **`mail_agent/guc_mail_agent/relay.py` (`RelayWorker`)** handles each
+  job:
+  - one real EWS sign-in, never retried, so a wrong password fails at once
+    with `wrong_password`;
+  - newest-first, at most 3000 items, in batches of 20;
+  - a 422 is retried one email at a time;
+  - the password is dropped right after building the mailbox;
+  - logs carry counts only.
+- **CLI:**
+  - `relay-setup`: creates the token in Credential Manager, writes the hash
+    to `%APPDATA%\GUCFriendMailAgent\relay.json` and prints it;
+  - `relay`;
+  - `relay-install-task` (a separate Task Scheduler task, "GUC Friend Mail
+    Relay");
+  - `relay-uninstall-task`.
+- **Frontend:** `InboxPanel` gained an "Import with your GUC sign-in" form.
+  - Fields: email, password, and "how far back" (1/3/6 months).
+  - It polls every 2 s while the job runs, clears the password after
+    submit, and shows the server's reason on failure.
+  - It warns that the GUC password opens the student's other GUC services
+    too.
+  - The agent-token section stays below it as "Keep it syncing
+    automatically".
+- **Tests:**
+  - backend: `test_mail_relay.py` (13); deterministic suite 637 passed;
+  - agent: `test_relay.py` (11), plus an e2e (relay → real backend app), 3
+    passed;
+  - frontend: 5 new `InboxPanel` tests, 71 total.
+- **Live (local):** the real relay on the owner's PC signed in to
+  `mail.guc.edu.eg` with a made-up account. GUC rejected it, and the UI
+  showed "GUC rejected that email or password". This proves the network
+  path and the auth-error mapping.
+  - Not yet verified: a real successful import (it needs a real GUC
+    password, which only the owner can type).
+- **Setup gotchas found while deploying:**
+  - **Admin-only logon task.** A `LogonTrigger` with no `<UserId>` means
+    "any user", and creating that needs admin ("Access is denied").
+    `scheduler.build_task_xml` now names the current user in the trigger
+    and the principal, which also fixes the sync agent's `install-task`.
+  - **Packaged-app AppData redirect.** The Claude desktop app is an
+    MSIX-packaged app, so anything Claude runs writes `%APPDATA%` into the
+    app's private copy, which Task Scheduler can't see (the task exits
+    with code 2: "Relay not set up"). Fix: run `relay-setup` / `setup` from
+    a plain terminal. If Claude has to run it, run it through a one-off
+    scheduled task.
+  - **Credential Manager isn't redirected.**
+- **Limits:**
+  - The relay PC must be on for imports to work.
+  - Every student's password passes through that PC's memory (fine for a
+    pilot, not for the whole university).
+  - Long-term options: Egyptian hosting (test reachability first), or GUC
+    IT approval through AD FS.

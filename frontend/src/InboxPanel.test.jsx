@@ -117,4 +117,89 @@ describe("InboxPanel", () => {
 
     expect(onClose).toHaveBeenCalled();
   });
+  describe("import with GUC sign-in", () => {
+    const WITH_IMPORT = { ...NOT_CONNECTED, import_available: true, import_helper_online: true, import_job: null };
+
+    function fillForm() {
+      fireEvent.change(screen.getByLabelText("GUC email"), { target: { value: "me@student.guc.edu.eg" } });
+      fireEvent.change(screen.getByLabelText("GUC password"), { target: { value: "my-guc-pw" } });
+    }
+
+    it("is hidden when the server doesn't offer it", async () => {
+      const request = fakeRequest({ "GET /mail/status": () => json(NOT_CONNECTED) });
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      await screen.findByRole("button", { name: "Create agent token" });
+      expect(screen.queryByLabelText("GUC password")).not.toBeInTheDocument();
+    });
+
+    it("sends the sign-in once, clears the password, and follows the import until done", async () => {
+      let polls = 0;
+      let job = null;
+      const request = fakeRequest({
+        "GET /mail/status": () => json({ ...WITH_IMPORT, import_job: job }),
+        "POST /mail/import": () => {
+          job = { id: "j1", status: "queued", months: 3, imported: 0, already_imported: 0, error: null };
+          return json(job, 202);
+        },
+        "GET /mail/import": () => {
+          polls += 1;
+          job = { id: "j1", status: "done", months: 3, imported: 12, already_imported: 0, error: null };
+          return json({ job });
+        },
+      });
+
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      await screen.findByLabelText("GUC password");
+      fillForm();
+      fireEvent.click(screen.getByRole("button", { name: "Import my email" }));
+
+      expect(await screen.findByText(/Waiting for the import helper/)).toBeInTheDocument();
+      const [, options] = request.mock.calls.find(([path, opts]) => path === "/mail/import" && opts?.method === "POST");
+      expect(JSON.parse(options.body)).toEqual({ guc_email: "me@student.guc.edu.eg", password: "my-guc-pw", months: 3 });
+      expect(screen.getByLabelText("GUC password")).toHaveValue("");
+
+      expect(await screen.findByText(/imported 12 new emails/, {}, { timeout: 4000 })).toBeInTheDocument();
+      expect(polls).toBeGreaterThan(0);
+      expect(screen.getByRole("button", { name: "Import again" })).toBeInTheDocument();
+    });
+
+    it("shows the server's reason when the import can't start", async () => {
+      const request = fakeRequest({
+        "GET /mail/status": () => json(WITH_IMPORT),
+        "POST /mail/import": () =>
+          json({ error: { code: "http_503", message: "The import helper is offline right now, so nothing was sent." } }, 503),
+      });
+
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      await screen.findByLabelText("GUC password");
+      fillForm();
+      fireEvent.click(screen.getByRole("button", { name: "Import my email" }));
+
+      expect(await screen.findByRole("alert")).toHaveTextContent(/helper is offline/);
+      expect(screen.getByLabelText("GUC password")).toHaveValue("");
+    });
+
+    it("warns before sending anything when the helper is offline", async () => {
+      const request = fakeRequest({
+        "GET /mail/status": () => json({ ...WITH_IMPORT, import_helper_online: false }),
+      });
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      expect(await screen.findByText(/import helper is offline right now/)).toBeInTheDocument();
+    });
+
+    it("shows a wrong-password failure from the import", async () => {
+      const request = fakeRequest({
+        "GET /mail/status": () =>
+          json({
+            ...WITH_IMPORT,
+            import_job: {
+              id: "j1", status: "failed", months: 3, imported: 0, already_imported: 0,
+              error: "wrong_password", error_message: "GUC rejected that email or password. Nothing was imported.",
+            },
+          }),
+      });
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      expect(await screen.findByText(/GUC rejected that email or password/)).toBeInTheDocument();
+    });
+  });
 });

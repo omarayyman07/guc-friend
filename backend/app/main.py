@@ -6,7 +6,7 @@ from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, model_serializer
+from pydantic import BaseModel, Field, SecretStr, model_serializer
 
 from .ai.orchestrator import Orchestrator
 from .auth.database import UserDatabase
@@ -15,6 +15,7 @@ from .auth.models import LoginRequest, RegisterRequest, TokenResponse, UserPubli
 from .auth.service import AuthService
 from .chat.service import ChatService
 from .config import (
+    MAIL_RELAY_TOKEN_SHA256,
     CORS_ALLOWED_ORIGINS,
     DAILY_QUESTION_LIMIT_PER_USER,
     GROQ_API_KEY,
@@ -33,6 +34,7 @@ from .core.request_context import RequestIDMiddleware, register_error_handlers
 from .llm.provider import LLMProvider
 from .mail.dependencies import get_ingest_user, set_mail_service
 from .mail.models import IngestBatch
+from .mail.relay import ImportBusy, ImportRelay, QueueFull
 from .mail.service import MailService
 from .memory.models import MemoryRecord
 from .memory.service import MemoryService
@@ -175,6 +177,7 @@ memory_service = MemoryService(
 # Reuses the already-loaded embedding model; holds no GUC credential.
 mail_service = MailService(embedding_model=retriever.embedding_model)
 set_mail_service(mail_service)
+import_relay = ImportRelay(token_sha256=MAIL_RELAY_TOKEN_SHA256)
 
 orchestrator = Orchestrator(
     chat_service=chat_service,
@@ -706,7 +709,13 @@ def mail_status(
     if not mail_service.is_allowed(current_user.email):
         return {"available": False}
 
-    return {"available": True, **mail_service.status(current_user.id)}
+    return {
+        "available": True,
+        **mail_service.status(current_user.id),
+        "import_available": import_relay.configured,
+        "import_helper_online": import_relay.online(),
+        "import_job": import_relay.latest_for_user(current_user.id),
+    }
 
 
 @app.post("/mail/token")
@@ -738,6 +747,7 @@ def delete_all_mail(
     """Deletes every synced email of this user and revokes the agent token, so the agent can't silently refill it."""
 
     mail_service.database.revoke_tokens(current_user.id)
+    import_relay.cancel_for_user(current_user.id)
 
     return mail_service.delete_all(current_user.id)
 
@@ -763,6 +773,118 @@ def mail_ingest(batch: IngestBatch, user_id: str = Depends(get_ingest_user)):
     _ingest_user_still_allowed(user_id)
 
     return mail_service.ingest(user_id, batch)
+
+
+# ---- Website import (GUC sign-in typed into GUC Friend) ---------------
+# The password is used once by the import relay (a computer inside Egypt,
+# see app/mail/relay.py) and is never written to disk or logs here.
+
+
+class MailImportRequest(BaseModel):
+    guc_email: str = Field(min_length=3, max_length=320)
+    username: str | None = Field(default=None, max_length=320)
+    password: SecretStr = Field(min_length=1, max_length=256)
+    months: int = Field(default=3, ge=1, le=6)
+
+
+@app.post("/mail/import", status_code=202)
+def start_mail_import(
+    request: MailImportRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("mail_import")),
+):
+
+    _require_mail_allowed(current_user)
+
+    guc_email = request.guc_email.strip().lower()
+
+    if "@" not in guc_email:
+        raise HTTPException(status_code=400, detail="Enter your full GUC email address.")
+
+    if not import_relay.configured:
+        raise HTTPException(status_code=503, detail="Importing with your GUC sign-in isn't set up yet.")
+
+    if not import_relay.online():
+        raise HTTPException(
+            status_code=503,
+            detail="The import helper is offline right now, so nothing was sent. Try again later.",
+        )
+
+    try:
+        job = import_relay.submit(
+            current_user.id,
+            guc_email,
+            (request.username or "").strip() or guc_email,
+            request.password.get_secret_value(),
+            request.months,
+        )
+    except ImportBusy:
+        raise HTTPException(status_code=409, detail="An import is already running for your account.")
+    except QueueFull:
+        raise HTTPException(status_code=503, detail="Too many imports are waiting. Try again in a few minutes.")
+
+    logger.info("mail_import_queued", extra={"months": request.months})
+
+    return job.public()
+
+
+@app.get("/mail/import")
+def get_mail_import(
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("api")),
+):
+
+    return {"job": import_relay.latest_for_user(current_user.id)}
+
+
+def _require_relay(request: Request) -> None:
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+
+    if scheme.lower() != "bearer" or not import_relay.verify_token(token.strip()):
+        raise HTTPException(status_code=401, detail="A valid relay token is required.")
+
+
+class RelayClaimRequest(BaseModel):
+    wait_seconds: float = Field(default=20, ge=0, le=25)
+
+
+@app.post("/mail/relay/claim")
+def relay_claim(body: RelayClaimRequest, _relay=Depends(_require_relay)):
+    """Long-poll: the relay waits up to wait_seconds for the next import job (with its credentials)."""
+
+    return {"job": import_relay.claim(body.wait_seconds)}
+
+
+@app.post("/mail/relay/jobs/{job_id}/emails")
+def relay_upload(job_id: str, batch: IngestBatch, _relay=Depends(_require_relay)):
+
+    job = import_relay.running_job(job_id)
+
+    if job is None:
+        raise HTTPException(status_code=404, detail="No running import with that id.")
+
+    _ingest_user_still_allowed(job.user_id)
+
+    result = mail_service.ingest(job.user_id, batch)
+    import_relay.record_upload(job_id, result["accepted"], result["duplicates"])
+
+    return result
+
+
+class RelayFinishRequest(BaseModel):
+    ok: bool
+    error: str | None = Field(default=None, max_length=64)
+
+
+@app.post("/mail/relay/jobs/{job_id}/finish")
+def relay_finish(job_id: str, body: RelayFinishRequest, _relay=Depends(_require_relay)):
+
+    if not import_relay.finish(job_id, body.ok, body.error):
+        raise HTTPException(status_code=404, detail="No running import with that id.")
+
+    logger.info("mail_import_finished", extra={"ok": body.ok, "error": body.error})
+
+    return {"ok": True}
 
 
 # =========================================================

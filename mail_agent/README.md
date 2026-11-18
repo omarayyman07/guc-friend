@@ -92,6 +92,36 @@ again.
    synced email and revokes the token.
 2. On this computer: `uninstall-task`, then `forget`.
 
+## Import relay (lets students import from the website)
+
+GUC's mail server doesn't answer GUC Friend's hosting, which is outside
+Egypt. The relay mode lets a computer **inside Egypt** do the signing in
+for website imports. A student types their GUC email and password in
+GUC Friend's Inbox panel. This computer picks up the request over HTTPS,
+signs in to `mail.guc.edu.eg` once, imports the period they chose
+(read-only), and then forgets the password. The password is never
+saved: not on disk, not in Credential Manager, not in logs.
+
+```powershell
+.venv\Scripts\python -m guc_mail_agent relay-setup          # creates the relay token, prints its hash
+.venv\Scripts\python -m guc_mail_agent relay-install-task   # run the relay at logon, restart on failure
+```
+
+`relay-setup` prints a line like `MAIL_RELAY_TOKEN_SHA256=...`. That's
+a hash, not a secret; set it on the GUC Friend server. Website import
+only works while this computer is on and online. When the relay is
+offline, GUC Friend refuses to accept passwords and says the helper is
+offline.
+
+Run these commands in a normal PowerShell window. Some packaged desktop
+apps redirect AppData for anything launched from inside them, and then
+the task that starts at logon can't find the settings. If `relay` works
+by hand but the task exits with code 2, that's the cause: re-run
+`relay-setup` from a plain terminal.
+
+To stop being a relay, run `relay-uninstall-task`. It removes the task,
+the relay token and the relay settings.
+
 ## Development
 
 ```powershell

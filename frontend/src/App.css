@@ -2036,6 +2036,38 @@
   font-size: 12.5px;
 }
 
+.inbox-import {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.inbox-import h3,
+.inbox-section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.inbox-import label {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.inbox-import input,
+.inbox-import select {
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--hairline);
+  background: var(--chip);
+  color: var(--text);
+  font: inherit;
+  font-size: 14px;
+}
+
 .inbox-steps {
   margin: 0;
   padding-left: 20px;

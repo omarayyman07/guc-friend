@@ -1,9 +1,41 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-// "GUC inbox" panel: connect the personal mail sync agent (mail_agent/),
-// see what's synced, revoke the agent's token, delete all synced email.
-// GUC Friend never asks for the GUC password here -- the agent keeps it in
-// Windows Credential Manager on the student's own computer.
+// "GUC inbox" panel. Two ways to get GUC email into GUC Friend:
+// 1. Import with your GUC sign-in: the student types their GUC email and
+//    password here; an import helper (a relay inside Egypt, since GUC mail
+//    doesn't answer GUC Friend's host) signs in once, imports the last few
+//    months, and the password is never saved anywhere.
+// 2. The personal sync agent (mail_agent/) on the student's own computer,
+//    with an agent token, for automatic syncing.
+// Plus: what's synced, and "delete all my email data".
+
+const IMPORT_POLL_MS = 2000;
+
+function importActive(job) {
+  return Boolean(job) && (job.status === "queued" || job.status === "running");
+}
+
+function describeImport(job) {
+  if (!job) return "";
+  if (job.status === "queued") return "Waiting for the import helper to start…";
+  if (job.status === "running") {
+    return `Importing your last ${job.months} months of email… ${job.imported} imported so far.`;
+  }
+  if (job.status === "done") {
+    const already = job.already_imported ? ` (${job.already_imported} were already here)` : "";
+    return `Done: imported ${job.imported} new emails${already}. You can ask GUC Friend about them now.`;
+  }
+  return job.error_message || "The import didn't finish. Try again.";
+}
+
+async function readErrorMessage(response, fallback) {
+  try {
+    const body = await response.json();
+    return body?.error?.message || body?.detail || fallback;
+  } catch {
+    return fallback;
+  }
+}
 
 function formatWhen(value) {
   if (!value) return "never";
@@ -19,12 +51,20 @@ export default function InboxPanel({ request, onClose }) {
   const [copied, setCopied] = useState(false);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [gucEmail, setGucEmail] = useState("");
+  const [gucPassword, setGucPassword] = useState("");
+  const [months, setMonths] = useState("3");
+  const [importJob, setImportJob] = useState(null);
+  const [importError, setImportError] = useState("");
+  const pollRef = useRef(null);
 
   async function loadStatus() {
     try {
       const response = await request("/mail/status");
       if (!response.ok) throw new Error(String(response.status));
-      setStatus(await response.json());
+      const body = await response.json();
+      setStatus(body);
+      if (body.import_job !== undefined) setImportJob(body.import_job);
       setError("");
     } catch {
       setError("Couldn't load your inbox status. Check your connection and try again.");
@@ -35,6 +75,52 @@ export default function InboxPanel({ request, onClose }) {
     loadStatus();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // While an import is queued or running, check on it every couple of seconds.
+  useEffect(() => {
+    if (!importActive(importJob)) return undefined;
+    pollRef.current = setTimeout(async () => {
+      try {
+        const response = await request("/mail/import");
+        if (!response.ok) throw new Error(String(response.status));
+        const body = await response.json();
+        setImportJob(body.job);
+        if (!importActive(body.job)) loadStatus();
+      } catch {
+        // Network blip: schedule another check.
+        setImportJob((job) => (job ? { ...job } : job));
+      }
+    }, IMPORT_POLL_MS);
+    return () => clearTimeout(pollRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [importJob]);
+
+  async function startImport(event) {
+    event.preventDefault();
+    if (busy || importActive(importJob)) return;
+    setBusy(true);
+    setImportError("");
+    setNotice("");
+    try {
+      const response = await request("/mail/import", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ guc_email: gucEmail.trim(), password: gucPassword, months: Number(months) }),
+      });
+      if (!response.ok) {
+        setImportError(
+          await readErrorMessage(response, "Couldn't start the import. Nothing was sent; please try again.")
+        );
+        return;
+      }
+      setImportJob(await response.json());
+    } catch {
+      setImportError("Couldn't reach GUC Friend. Nothing was sent; check your connection and try again.");
+    } finally {
+      setGucPassword("");
+      setBusy(false);
+    }
+  }
 
   useEffect(() => {
     function onKey(event) {
@@ -114,9 +200,8 @@ export default function InboxPanel({ request, onClose }) {
         </div>
 
         <p className="inbox-intro">
-          A small program on your own computer reads your GUC Inbox and sends the text of your
-          emails here, so GUC Friend can answer from them. Your GUC password stays on your
-          computer and never reaches GUC Friend. Only you can see your synced email.
+          Bring your GUC email into GUC Friend so it can answer questions about it. Only you
+          can see your imported email, and you can delete all of it at any time.
         </p>
 
         {error && (
@@ -140,6 +225,74 @@ export default function InboxPanel({ request, onClose }) {
                   : "none"}
               </div>
             </div>
+
+            {status.import_available && (
+              <form className="inbox-import" onSubmit={startImport}>
+                <h3>Import with your GUC sign-in</h3>
+                <p className="inbox-hint">
+                  GUC Friend signs in to your GUC mail once, reads your Inbox from the period you
+                  choose, and keeps only the email text, for you alone. Your password is used for
+                  this import only and is never saved. It also opens your other GUC services, so
+                  only enter it here if you trust this GUC Friend.
+                </p>
+                <label htmlFor="inbox-guc-email">GUC email</label>
+                <input
+                  id="inbox-guc-email"
+                  type="email"
+                  autoComplete="username"
+                  placeholder="name@student.guc.edu.eg"
+                  value={gucEmail}
+                  onChange={(e) => setGucEmail(e.target.value)}
+                  required
+                />
+                <label htmlFor="inbox-guc-password">GUC password</label>
+                <input
+                  id="inbox-guc-password"
+                  type="password"
+                  autoComplete="current-password"
+                  value={gucPassword}
+                  onChange={(e) => setGucPassword(e.target.value)}
+                  required
+                />
+                <label htmlFor="inbox-import-months">How far back</label>
+                <select id="inbox-import-months" value={months} onChange={(e) => setMonths(e.target.value)}>
+                  <option value="1">Last month</option>
+                  <option value="3">Last 3 months</option>
+                  <option value="6">Last 6 months</option>
+                </select>
+                {!status.import_helper_online && !importActive(importJob) && (
+                  <p className="inbox-hint">
+                    The import helper is offline right now, so importing won't work until it's
+                    back. Your password isn't sent while it's offline.
+                  </p>
+                )}
+                {importError && (
+                  <p className="inbox-error" role="alert">
+                    {importError}
+                  </p>
+                )}
+                {importJob && (
+                  <p className={importJob.status === "failed" ? "inbox-error" : "inbox-notice"} role="status">
+                    {describeImport(importJob)}
+                  </p>
+                )}
+                <div className="inbox-actions">
+                  <button
+                    type="submit"
+                    className="new-chat-button"
+                    disabled={busy || importActive(importJob) || !gucEmail.trim() || !gucPassword}
+                  >
+                    {importActive(importJob) ? "Importing…" : importJob ? "Import again" : "Import my email"}
+                  </button>
+                </div>
+              </form>
+            )}
+
+            <h3 className="inbox-section-title">Keep it syncing automatically</h3>
+            <p className="inbox-hint">
+              A small program on your own computer reads your GUC Inbox every 2 minutes and sends
+              new email here. Your GUC password stays on your computer.
+            </p>
 
             {newToken && (
               <div className="inbox-token">

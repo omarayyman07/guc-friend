@@ -8,9 +8,18 @@ Command line for the GUC Friend mail sync agent.
     python -m guc_mail_agent forget          delete stored secrets, settings and state
     python -m guc_mail_agent install-task    start automatically at logon, restart on failure
     python -m guc_mail_agent uninstall-task
+
+  Import relay (website import -- see relay.py):
+    python -m guc_mail_agent relay-setup           one-time: create the relay token
+    python -m guc_mail_agent relay                 serve website import requests
+    python -m guc_mail_agent relay-install-task    run the relay at logon, restart on failure
+    python -m guc_mail_agent relay-uninstall-task
 """
 
 import argparse
+import logging
+import hashlib
+import secrets
 import getpass
 import sys
 import time
@@ -18,9 +27,10 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import credentials, scheduler
-from .config import AgentConfig, ConfigError, config_path, state_dir
+from .config import AgentConfig, ConfigError, RelayConfig, config_path, relay_config_path, state_dir
 from .logging_setup import configure
 from .mailbox import EwsMailbox, MailboxAuthError, MailboxError
+from .relay import RelayClient, RelayWorker
 from .state import StateStore
 from .sync import SyncEngine
 from .uploader import NotAllowed, TokenRevoked, UploadError, Uploader
@@ -192,6 +202,77 @@ def cmd_uninstall_task() -> int:
     return 0
 
 
+def cmd_relay_setup() -> int:
+    """Creates the relay's token (kept in Credential Manager) and prints the hash GUC Friend needs."""
+
+    credentials.assert_secure_backend()
+
+    print("GUC Friend import relay setup")
+    print("This computer will sign in to GUC mail on behalf of students who import from the website.")
+    print("Their passwords are only held in memory during an import, never saved.\n")
+
+    server_url = _ask("GUC Friend address", DEFAULT_SERVER)
+    token = "gfr_" + secrets.token_urlsafe(32)
+    token_sha256 = hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+    try:
+        config = RelayConfig(server_url, token_sha256).validate()
+    except ConfigError as error:
+        print(f"Setup stopped: {error}")
+        return 2
+
+    credentials.set_relay_token(token)
+    config.save()
+
+    print("\nRelay token created and stored in Windows Credential Manager.")
+    print("Set this on the GUC Friend server (it's a hash, not a secret):\n")
+    print(f"    MAIL_RELAY_TOKEN_SHA256={token_sha256}\n")
+    print("Then run 'python -m guc_mail_agent relay' (or relay-install-task to run it at logon).")
+    return 0
+
+
+def cmd_relay() -> int:
+    # Under Task Scheduler (pythonw) there is no console, so reasons for stopping go to the log too.
+    log = logging.getLogger("guc_mail_agent.relay")
+
+    try:
+        config = RelayConfig.load()
+    except ConfigError as error:
+        log.error("relay_not_started reason=config error=%s", error)
+        print(error)
+        return 2
+
+    token = credentials.get_relay_token()
+
+    if not token:
+        log.error("relay_not_started reason=no_relay_token_in_credential_manager")
+        print("No relay token stored. Run: python -m guc_mail_agent relay-setup")
+        return 2
+
+    print(f"Relay running for {config.base_url}. Press Ctrl+C to stop.")
+    RelayWorker(RelayClient(config.base_url, token), ews_server=config.ews_server).serve_forever()
+    return 0
+
+
+def cmd_relay_install_task() -> int:
+    working_dir = str(Path(__file__).resolve().parents[1])
+    scheduler.install(
+        sys.executable, working_dir, task_name=scheduler.RELAY_TASK_NAME, command_name="relay",
+        description=scheduler.RELAY_DESCRIPTION,
+    )
+    print(f"Installed Task Scheduler task '{scheduler.RELAY_TASK_NAME}' (starts at logon, restarts on failure).")
+    return 0
+
+
+def cmd_relay_uninstall_task() -> int:
+    scheduler.uninstall(scheduler.RELAY_TASK_NAME)
+    credentials.forget_relay()
+    if relay_config_path().exists():
+        relay_config_path().unlink()
+    print(f"Removed '{scheduler.RELAY_TASK_NAME}', the relay token and relay settings from this computer.")
+    return 0
+
+
 COMMANDS = {
     "setup": cmd_setup,
     "once": cmd_once,
@@ -200,6 +281,10 @@ COMMANDS = {
     "forget": cmd_forget,
     "install-task": cmd_install_task,
     "uninstall-task": cmd_uninstall_task,
+    "relay-setup": cmd_relay_setup,
+    "relay": cmd_relay,
+    "relay-install-task": cmd_relay_install_task,
+    "relay-uninstall-task": cmd_relay_uninstall_task,
 }
 
 
@@ -207,5 +292,5 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="guc_mail_agent", description="GUC Friend mail sync agent")
     parser.add_argument("command", choices=sorted(COMMANDS))
     args = parser.parse_args(argv)
-    configure(console=args.command != "run")
+    configure(console=args.command != "run" and sys.stderr is not None)
     return COMMANDS[args.command]()

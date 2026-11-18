@@ -83,3 +83,48 @@ def test_revoked_token_is_reported(backend, tmp_path):
     uploader = Uploader("http://localhost", token, client=client)
     with pytest.raises(TokenRevoked):
         uploader.ping()
+
+
+def test_website_import_through_relay_into_backend(monkeypatch):
+    """Student submits GUC sign-in on the site -> relay claims it -> imports -> student's mail is searchable."""
+
+    from fastapi.testclient import TestClient
+
+    import app.main as main_module
+    from app.auth.dependencies import get_current_user
+    from app.mail.relay import ImportRelay, generate_relay_token, hash_relay_token
+
+    from guc_mail_agent.relay import RelayClient, RelayWorker
+
+    app = main_module.app
+    mail_service = main_module.mail_service
+    email = f"relay-e2e-{uuid.uuid4().hex[:8]}@guc-friend.test"
+    user = main_module.auth_service.register(email, "relay-e2e-password-1")
+    monkeypatch.setattr("app.mail.service.MAIL_SYNC_ALLOWED_EMAILS", {email})
+
+    relay_token = generate_relay_token()
+    monkeypatch.setattr(main_module, "import_relay", ImportRelay(token_sha256=hash_relay_token(relay_token)))
+    app.dependency_overrides[get_current_user] = lambda: main_module.auth_service.get_user(user.id)
+    seen_passwords = []
+
+    def mailbox_factory(guc_email, username, password, server):
+        seen_passwords.append(password)
+        return OneEmailMailbox()
+
+    try:
+        client = TestClient(app)
+        worker = RelayWorker(RelayClient("http://localhost", relay_token, client=client), mailbox_factory=mailbox_factory)
+
+        assert worker.client.claim(wait_seconds=0) is None  # relay online
+        started = client.post("/mail/import", json={"guc_email": "s@student.guc.edu.eg", "password": "pw-123"})
+        assert started.status_code == 202
+
+        assert worker.serve_once() == "done"
+        assert seen_passwords == ["pw-123"]
+
+        job = client.get("/mail/import").json()["job"]
+        assert job["status"] == "done" and job["imported"] == 1
+        assert "H14" in mail_service.search(user.id, "Where is the MATH 404 midterm?").context_text
+    finally:
+        app.dependency_overrides.pop(get_current_user, None)
+        mail_service.delete_all(user.id)

@@ -23,6 +23,7 @@ from ..config import (
     RATE_LIMIT_AI_PER_MINUTE,
     RATE_LIMIT_API_PER_MINUTE,
     RATE_LIMIT_AUTH_PER_MINUTE,
+    RATE_LIMIT_MAIL_IMPORT_PER_MINUTE,
     RATE_LIMIT_MAIL_INGEST_PER_MINUTE,
     RATE_LIMIT_VOICE_PER_MINUTE,
 )
@@ -40,6 +41,9 @@ _TIER_LIMITS = {
     # Mail-agent uploads, keyed by the ingest token's user (see
     # app/mail/dependencies.py) -- not by a JWT, which the agent never has.
     "mail_ingest": RATE_LIMIT_MAIL_INGEST_PER_MINUTE,
+    # Website import submissions (each one is a GUC sign-in attempt), kept
+    # low so GUC Friend can't be used to guess GUC passwords.
+    "mail_import": RATE_LIMIT_MAIL_IMPORT_PER_MINUTE,
 }
 
 

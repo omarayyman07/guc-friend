@@ -332,6 +332,12 @@ MAIL_MIN_RELEVANCE = float(os.getenv("MAIL_MIN_RELEVANCE", "0.55"))
 MAIL_TOP_K = int(os.getenv("MAIL_TOP_K", "4"))
 MAIL_CONTEXT_MAX_CHARS = int(os.getenv("MAIL_CONTEXT_MAX_CHARS", "3000"))
 RATE_LIMIT_MAIL_INGEST_PER_MINUTE = int(os.getenv("RATE_LIMIT_MAIL_INGEST_PER_MINUTE", "30"))
+# Website import: the student types their GUC sign-in into GUC Friend and a
+# relay on a computer inside Egypt (GUC mail doesn't answer the US host) signs
+# in and imports. Only the SHA-256 of the relay's token is configured here;
+# empty means website import is off. See app/mail/relay.py.
+MAIL_RELAY_TOKEN_SHA256 = os.getenv("MAIL_RELAY_TOKEN_SHA256", "").strip().lower()
+RATE_LIMIT_MAIL_IMPORT_PER_MINUTE = int(os.getenv("RATE_LIMIT_MAIL_IMPORT_PER_MINUTE", "3"))
 
 
 RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
