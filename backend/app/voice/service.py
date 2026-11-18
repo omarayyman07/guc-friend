@@ -8,6 +8,7 @@ frontend to send through /ask itself; synthesize() speaks text that was
 already generated.
 """
 
+from .stt_quality import build_whisper_prompt, clean_transcript
 from .factory import build_stt_provider, build_tts_provider
 from .models import STTResult, TTSResult, VoiceError
 from .normalization import normalize_transcript
@@ -41,6 +42,7 @@ class VoiceService:
         content_type: str,
         language: str | None = None,
         log_extra: dict | None = None,
+        context: str | None = None,
     ) -> dict:
         """
         Returns {"transcript", "normalized", "language", "duration_seconds"}.
@@ -61,9 +63,16 @@ class VoiceService:
 
         lang = (language or config.STT_LANGUAGE or "auto").lower()
 
-        result: STTResult = self.stt.transcribe(audio, content_type, None if lang == "auto" else lang)
+        # `context` is recent conversation text (never logged): it goes into
+        # Whisper's prompt so words just used are heard correctly.
+        result: STTResult = self.stt.transcribe(
+            audio, content_type, None if lang == "auto" else lang, prompt=build_whisper_prompt(context)
+        )
 
-        transcript = (result.transcript or "").strip()
+        raw_chars = len((result.transcript or "").strip())
+        # Drop Whisper's noise artefacts ("Thank you.", ".") -- an empty
+        # transcript sends voice mode straight back to listening.
+        transcript = clean_transcript(result.transcript, result.segments)
         normalized = normalize_transcript(transcript)
 
         logger.info(
@@ -75,6 +84,7 @@ class VoiceService:
                 "duration_seconds": result.duration_seconds,
                 "language": result.language,
                 "chars": len(transcript),
+                "dropped_as_noise": raw_chars > 0 and not transcript,
                 "normalized_changed": normalized != transcript,
             },
         )

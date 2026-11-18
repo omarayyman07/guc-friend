@@ -5,6 +5,9 @@ import "./App.css";
 import { createRecorder, isRecordingSupported, playAudioBlob } from "./voice";
 import { parseSseChunk } from "./sse";
 import VoiceMode from "./VoiceMode";
+import { createBrowserSpeaker, createSpeechPlayer } from "./voice/speaker";
+import { createPlaybackQueue } from "./voice/playback-queue";
+import { finalChunk, splitSpeechChunks } from "./voice/chunker";
 import InboxPanel from "./InboxPanel";
 import { BrandMark, CloseIcon, CopyIcon, RefreshIcon, SendIcon, StopIcon } from "./Icon";
 import GlassSurface from "./components/GlassSurface";
@@ -204,6 +207,8 @@ function App() {
   const [recordSeconds, setRecordSeconds] = useState(0);
   const [voiceError, setVoiceError] = useState("");
   const [speakingKey, setSpeakingKey] = useState(null);
+  const browserSpeakerRef = useRef(null);
+  if (!browserSpeakerRef.current) browserSpeakerRef.current = createBrowserSpeaker();
   const [voiceModeOpen, setVoiceModeOpen] = useState(false);
 
   // GUC inbox sync (personal mail agent): the header button only appears
@@ -513,6 +518,21 @@ function App() {
     stopSpeaking();
     setVoiceError("");
     setSpeakingKey(messageKey);
+
+    // The browser's own voice: starts instantly, no server call, no daily
+    // TTS quota. Spoken sentence by sentence (some browsers cut off long
+    // single utterances). Falls back to server TTS below.
+    const speaker = browserSpeakerRef.current;
+    if (speaker.isSupported()) {
+      const { chunks, remainder } = splitSpeechChunks(text);
+      const queue = createPlaybackQueue({
+        play: createSpeechPlayer({ speaker }).play,
+        onIdle: () => setSpeakingKey((key) => (key === messageKey ? null : key)),
+      });
+      [...chunks, ...finalChunk(remainder)].forEach((chunk) => queue.enqueue(Promise.resolve(chunk)));
+      ttsPlayerRef.current = { stop: () => queue.clear() };
+      return;
+    }
 
     try {
       const response = await fetchWithTimeout(

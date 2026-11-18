@@ -5,7 +5,10 @@
 
 import { playAudioBlob } from "../voice.js";
 
-export function createPlaybackQueue({ onIdle } = {}) {
+// `play(item, { onEnded }) -> { stop }` plays one item: by default an
+// audio Blob via playAudioBlob; voice mode injects the browser speaker,
+// whose items are the sentences' text.
+export function createPlaybackQueue({ onIdle, play = playAudioBlob } = {}) {
   const pending = [];
   let current = null; // { stop } from playAudioBlob
   let playing = false;
@@ -39,7 +42,7 @@ export function createPlaybackQueue({ onIdle } = {}) {
         };
         releaseCurrent = finish;
         try {
-          current = playAudioBlob(blob, { onEnded: finish });
+          current = play(blob, { onEnded: finish });
         } catch {
           finish();
         }

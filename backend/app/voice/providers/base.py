@@ -19,6 +19,7 @@ class SpeechToTextProvider(ABC):
         audio: bytes,
         content_type: str,
         language: str | None = None,
+        prompt: str | None = None,
     ) -> STTResult:
         """
         `audio` is the raw uploaded bytes; `content_type` is the browser-
@@ -51,7 +52,7 @@ class DisabledProvider(SpeechToTextProvider, TextToSpeechProvider):
     def __init__(self, what: str):
         self._what = what
 
-    def transcribe(self, audio, content_type, language=None):
+    def transcribe(self, audio, content_type, language=None, prompt=None):
         from ..models import VoiceError
 
         raise VoiceError(f"{self._what} is not available.", status_code=503)

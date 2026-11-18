@@ -814,4 +814,62 @@ describe("Voice", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't play audio/i);
     expect(screen.getByText("You may miss no more than 25% of tutorials.")).toBeInTheDocument();
   });
+
+  it("reads an answer aloud with the browser voice when the device has one (no server TTS)", async () => {
+    const spoken = [];
+    window.speechSynthesis = {
+      getVoices: () => [{ name: "Microsoft Aria Online (Natural)", lang: "en-US", localService: false }],
+      speak: vi.fn((u) => spoken.push(u)),
+      cancel: vi.fn(),
+      addEventListener: vi.fn(),
+    };
+    window.SpeechSynthesisUtterance = function (text) {
+      this.text = text;
+    };
+    let ttsCalls = 0;
+
+    global.fetch = mockFetchRouter([
+      { method: "GET", match: (url) => url.endsWith("/health"), respond: () => jsonResponse({ status: "healthy" }) },
+      { method: "GET", match: (url) => url.endsWith("/chats"), respond: () => jsonResponse({ chats: [] }) },
+      voiceOn,
+      {
+        method: "POST",
+        match: (url) => url.endsWith("/ask/stream"),
+        respond: () =>
+          sseResponse([
+            ["start", { chat_id: "c1" }],
+            ["token", { delta: "**Attendance** matters. Miss at most 25%." }],
+            [
+              "done",
+              { chat_id: "c1", message_id: 7, answer: "**Attendance** matters. Miss at most 25%.", sources: [], verification: { status: "SUPPORTED", overlap: 1 } },
+            ],
+          ]),
+      },
+      {
+        method: "POST",
+        match: (url) => url.endsWith("/voice/tts"),
+        respond: () => {
+          ttsCalls += 1;
+          return wavResponse();
+        },
+      },
+    ]);
+
+    try {
+      render(<App />);
+      const textarea = await screen.findByPlaceholderText("Ask GUC Friend...");
+      fireEvent.change(textarea, { target: { value: "attendance rule" } });
+      fireEvent.keyDown(textarea, { key: "Enter" });
+      await screen.findByRole("button", { name: "Read answer aloud" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Read answer aloud" }));
+      await waitFor(() => expect(window.speechSynthesis.speak).toHaveBeenCalled());
+      expect(spoken[0].text).toBe("Attendance matters.");
+      expect(ttsCalls).toBe(0);
+    } finally {
+      delete window.speechSynthesis;
+      delete window.SpeechSynthesisUtterance;
+    }
+  });
 });
+

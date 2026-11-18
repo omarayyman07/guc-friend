@@ -17,6 +17,7 @@ import { parseSseChunk } from "../sse.js";
  * @param {(delta: string, fullSoFar: string) => void} args.onToken
  * @param {(final: {chat_id,message_id,answer,sources,verification}) => void} args.onDone
  * @param {(chatId: string) => void} [args.onStart]
+ * @param {"text"|"voice"} [args.mode]    "voice" asks the backend for a short, spoken-style reply
  */
 export async function streamAsk({
   apiUrl,
@@ -28,11 +29,12 @@ export async function streamAsk({
   onToken,
   onDone,
   onStart,
+  mode,
 }) {
   const response = await fetch(`${apiUrl}/ask/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json", ...authHeader },
-    body: JSON.stringify({ chat_id: chatId, question, history }),
+    body: JSON.stringify({ chat_id: chatId, question, history, ...(mode ? { mode } : {}) }),
     signal,
   });
 

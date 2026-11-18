@@ -8,7 +8,8 @@
 // endpoint. Every network op is injected so the whole machine is
 // testable with no browser audio and no server.
 
-import { createRecorderForStream as realCreateRecorderForStream, requestMicStream } from "../voice.js";
+import { requestMicStream } from "../voice.js";
+import { createPcmRecorder } from "./pcm-recorder.js";
 import { createVad as realCreateVad } from "./vad.js";
 import { createPlaybackQueue as realCreatePlaybackQueue } from "./playback-queue.js";
 import { splitSpeechChunks, finalChunk } from "./chunker.js";
@@ -34,8 +35,14 @@ export function createVoiceController({
   transcribe,
   synthesize,
   runTurn,
-  // injected factories (overridable in tests)
-  createRecorderForStream = realCreateRecorderForStream,
+  // Optional browser speech output ({ play(text, {onEnded}) -> {stop} }).
+  // When given, answer chunks are spoken directly from their text: no
+  // synthesize() round-trip, no TTS quota (2026-11-18 voice overhaul).
+  speechPlayer = null,
+  // injected factories (overridable in tests). The recorder is created
+  // ONCE per session and reused every turn: it keeps a rolling pre-roll
+  // so the first word of a turn isn't cut off (see pcm-recorder.js).
+  createRecorderForStream = (micStream, opts) => createPcmRecorder(micStream, opts),
   createVad = realCreateVad,
   createPlaybackQueue = realCreatePlaybackQueue,
   now = () => Date.now(),
@@ -157,11 +164,9 @@ export function createVoiceController({
       blob = await recorder.stop();
     } catch {
       if (stopped) return;
-      recorder = makeRecorder();
       return backToListening();
     }
     if (stopped) return;
-    recorder = makeRecorder(); // fresh recorder for the next turn
 
     if (!blob || blob.size < MIN_AUDIO_BYTES) {
       return backToListening();
@@ -252,7 +257,8 @@ export function createVoiceController({
       }
       queue.enqueue(
         (async () => {
-          const blob = await synthesize(chunk);
+          // Browser speech plays the text itself; otherwise fetch audio.
+          const blob = speechPlayer ? chunk : await synthesize(chunk);
           if (!firstAudioTimed) {
             firstAudioTimed = true;
             ttfaSamples.push(now() - turnSpeechEndAt);
@@ -319,7 +325,10 @@ export function createVoiceController({
 
     recorder = makeRecorder();
 
-    queue = createPlaybackQueue({ onIdle: () => maybeFinishSpeaking() });
+    queue = createPlaybackQueue({
+      onIdle: () => maybeFinishSpeaking(),
+      ...(speechPlayer ? { play: speechPlayer.play } : {}),
+    });
 
     vad = createVad(stream, {
       onSpeechStart: onUserSpeechStart,
@@ -347,6 +356,7 @@ export function createVoiceController({
       () => queue?.clear(),
       () => vad?.stop(),
       () => recorder?.cancel(),
+      () => recorder?.dispose?.(),
       () => stream?.getTracks?.().forEach((t) => t.stop()),
     ];
     for (const step of steps) {

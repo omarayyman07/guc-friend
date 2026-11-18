@@ -6,6 +6,7 @@ auto-detects language when none is given.
 """
 
 from ..models import STTResult, VoiceError
+from ..stt_quality import build_whisper_prompt
 from .base import SpeechToTextProvider
 from ...observability.logging import get_logger
 
@@ -27,15 +28,6 @@ _CONTENT_TYPE_EXT = {
     "audio/x-m4a": "m4a",
 }
 
-# Seeded into Whisper's `prompt` to bias transcription toward the exact
-# GUC identifiers a mis-hearing would corrupt (Section 5/6). Kept short
-# -- a prompt is a hint, not training data.
-_VOCAB_PROMPT = (
-    "GUC, German University in Cairo. Course codes like MATH 301, CSEN 202, "
-    "CSEN 401, DMET 501, PHYS 101. Attendance, prerequisites, grading, "
-    "remarking, midterm, tutorial."
-)
-
 _SUPPORTED_CONTENT_TYPES = set(_CONTENT_TYPE_EXT)
 
 
@@ -52,7 +44,9 @@ class GroqWhisperSTT(SpeechToTextProvider):
     def is_supported_content_type(content_type: str) -> bool:
         return _base_type(content_type) in _SUPPORTED_CONTENT_TYPES
 
-    def transcribe(self, audio: bytes, content_type: str, language: str | None = None) -> STTResult:
+    def transcribe(
+        self, audio: bytes, content_type: str, language: str | None = None, prompt: str | None = None
+    ) -> STTResult:
 
         base = _base_type(content_type)
         ext = _CONTENT_TYPE_EXT.get(base, "webm")
@@ -61,7 +55,8 @@ class GroqWhisperSTT(SpeechToTextProvider):
             model=self._model,
             file=(f"audio.{ext}", audio),
             response_format="verbose_json",
-            prompt=_VOCAB_PROMPT,
+            # GUC vocabulary + the recent conversation (stt_quality.py).
+            prompt=prompt or build_whisper_prompt(None),
             temperature=0,
             timeout=self._timeout,
         )
@@ -81,7 +76,22 @@ class GroqWhisperSTT(SpeechToTextProvider):
             transcript=transcript,
             language=getattr(response, "language", None),
             duration_seconds=_as_float(getattr(response, "duration", None)),
+            segments=_segments(response),
         )
+
+
+def _segments(response) -> list[dict]:
+    """verbose_json segments as plain dicts (the SDK returns dicts or objects depending on version)."""
+
+    out = []
+    for segment in getattr(response, "segments", None) or []:
+        get = segment.get if isinstance(segment, dict) else (lambda key, s=segment: getattr(s, key, None))
+        out.append({
+            "text": get("text") or "",
+            "no_speech_prob": _as_float(get("no_speech_prob")) or 0.0,
+            "avg_logprob": _as_float(get("avg_logprob")) or 0.0,
+        })
+    return out
 
 
 def _base_type(content_type: str) -> str:

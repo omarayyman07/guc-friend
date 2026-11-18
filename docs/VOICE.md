@@ -232,3 +232,41 @@ no browser-specific assumptions on the server side. The turn-detection/
 barge-in *controller* itself (`frontend/src/voice/controller.js`) is
 browser-specific (Web Audio, MediaRecorder) and would need a native
 equivalent, but the backend needs no changes to support one.
+
+## 2026-11-18 overhaul: accurate transcription, fluid conversation
+
+Design: `docs/superpowers/specs/2026-11-18-voice-overhaul-design.md`.
+
+- **Pre-roll recording** (`frontend/src/voice/pcm-recorder.js`).
+  - Voice mode used to start its `MediaRecorder` only after the VAD had
+    heard about 250 ms of speech, so the first words of every turn were
+    lost. One recorder now runs for the whole session.
+  - It keeps the last 600 ms in memory and sends each turn as a 16 kHz mono
+    WAV.
+  - Measured on real speech: the old path turned "When is the quiz…?" into
+    "That's a quiz…".
+- **Conversation-aware transcription** (`backend/app/voice/stt_quality.py`).
+  - The last two chat messages go in an `X-STT-Context` header, never the
+    URL.
+  - Whisper's prompt becomes the GUC vocabulary, plus the course codes
+    found, plus the recent text, at most 800 chars. With it, "Dr. Haney"
+    became "Dr. Hany".
+- **Noise filter.**
+  - Segments with `no_speech_prob > 0.6` and `avg_logprob < -1` are
+    dropped.
+  - A transcript that's only a known Whisper artefact ("Thank you.",
+    "Thanks for watching", "." …) of 4 words or fewer becomes empty, so
+    voice mode keeps listening.
+  - Real short replies ("yes", "no", "okay") are kept.
+- **Browser voice** (`frontend/src/voice/speaker.js`).
+  - Groq TTS on the free plan is 100 requests a day and 1,200 characters a
+    minute, so voice mode ran dry. Voice mode and the 🔊 Listen button now
+    speak with `speechSynthesis`.
+  - It picks an Arabic voice for Arabic text and prefers "Natural" voices.
+  - Markdown is stripped before speaking.
+  - Server TTS remains only as the fallback when the device has no voices.
+- **Spoken-style answers.** Voice mode sends `mode: "voice"` to
+  `/ask/stream`, and `VOICE_REPLY_GUIDANCE` asks for one to three short
+  spoken sentences with no markdown. The chat still shows the text.
+- **Not verifiable by Claude:** a real microphone conversation. The owner
+  has to test it.

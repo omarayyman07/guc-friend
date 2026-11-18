@@ -30,7 +30,7 @@ def mock_voice():
 
 
 class _BrokenSTT(MockSTT):
-    def transcribe(self, audio, content_type, language=None):
+    def transcribe(self, audio, content_type, language=None, prompt=None):
         raise VoiceError("Could not transcribe the audio. Please try again.", status_code=503)
 
 

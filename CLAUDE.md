@@ -5099,3 +5099,46 @@ and XD-001 expect. The offline evaluation therefore drops to 86.2%, with
 Recall@3 at 52.9%. That is a data change, not a code regression. The
 baseline was deliberately **not** re-saved. Decide whether to re-ingest
 those documents or rewrite the retrieval cases against the new corpus.
+
+---
+
+# VOICE OVERHAUL (appended 2026-11-18)
+
+Design: `docs/superpowers/specs/2026-11-18-voice-overhaul-design.md`.
+Plan: `docs/superpowers/plans/2026-11-18-voice-overhaul.md`. Summary in
+`docs/VOICE.md`.
+
+**Accuracy:**
+- `pcm-recorder.js`: a persistent ScriptProcessor recorder with a 600 ms
+  pre-roll that outputs 16 kHz WAV. The controller creates it **once** per
+  session and calls `dispose()` on stop.
+- `app/voice/stt_quality.py`: `build_whisper_prompt(context)` and
+  `clean_transcript(text, segments)`. `STTResult.segments` is new, and
+  providers' `transcribe(..., prompt=None)`.
+- `/voice/stt` reads the `X-STT-Context` header (URI-encoded, ≤600 chars).
+
+**Fluidity:**
+- `speaker.js`: `createBrowserSpeaker`, `createSpeechPlayer` (browser
+  voice, falling back to `/voice/tts`) and `cleanForSpeech`.
+- The playback queue takes an injectable `play`, and the controller takes
+  `speechPlayer`.
+- `QuestionRequest.mode` is `"text"` or `"voice"`, and
+  `process_message_stream(reply_mode=)` adds `VOICE_REPLY_GUIDANCE`.
+
+**Measured:**
+- Groq Orpheus TTS on the free plan is **100 requests a day and 1,200
+  chars a minute** (`x-ratelimit-*`), which is why the browser voice was
+  chosen.
+- Whisper allows 2,000 requests a day; v3 takes ~0.9 s, turbo ~0.34 s.
+- Live: a clipped start changed meaning; context fixed name spelling; noise
+  was "." and is now dropped.
+
+**Tests:**
+- backend: `test_voice_stt_quality.py` (12), plus 3 voice-mode orchestrator
+  tests; deterministic suite 665 passed;
+- frontend: pcm-recorder (7), speaker (12), controller (+3), VoiceMode
+  (+4), App (+1); 99 passed.
+
+**Not verified:** a real microphone conversation (the owner must test).
+Whether `speechSynthesis` output is echo-cancelled by the browser is
+hardware-dependent. The existing echo gate and 400 ms guard still apply.

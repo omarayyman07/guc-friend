@@ -1,5 +1,7 @@
 import json
+from typing import Literal
 import os
+from urllib.parse import unquote
 from pathlib import Path
 
 from fastapi import BackgroundTasks, Depends, FastAPI, HTTPException, Request
@@ -81,6 +83,9 @@ class QuestionRequest(BaseModel):
     history: list[HistoryMessage] = Field(
         default_factory=list
     )
+    # "voice": the answer will be read aloud (interactive voice mode), so
+    # the orchestrator asks for a short, spoken-style reply.
+    mode: Literal["text", "voice"] = "text"
 
 
 class Source(BaseModel):
@@ -589,6 +594,7 @@ def ask_question_stream(
         for event, data in orchestrator.process_message_stream(
             chat_id, question, history, request_id=request_id, user_id=current_user.id,
             background_tasks=background_tasks, analytics_sink=http_request.state.analytics_extra,
+            reply_mode=request.mode,
         ):
 
             if event == "token":
@@ -1028,10 +1034,14 @@ async def voice_stt(
     content_type = http_request.headers.get("content-type", "application/octet-stream")
     audio = await http_request.body()
 
+    # Recent conversation text, sent in a header (never the URL, which
+    # lands in access logs) to bias Whisper toward words just used.
+    context = unquote(http_request.headers.get("x-stt-context", ""))[:600] or None
+
     log_extra = {"request_id": request_id, "user_id": current_user.id}
 
     try:
-        result = voice_service.transcribe(audio, content_type, language, log_extra=log_extra)
+        result = voice_service.transcribe(audio, content_type, language, log_extra=log_extra, context=context)
     except VoiceError as error:
         raise HTTPException(status_code=error.status_code, detail=error.message)
 

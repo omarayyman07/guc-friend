@@ -22,7 +22,7 @@ class MockSTT(SpeechToTextProvider):
 
     name = "mock"
 
-    def transcribe(self, audio: bytes, content_type: str, language: str | None = None) -> STTResult:
+    def transcribe(self, audio: bytes, content_type: str, language: str | None = None, prompt: str | None = None) -> STTResult:
 
         if not audio:
             raise VoiceError("The recording was empty.", status_code=400)

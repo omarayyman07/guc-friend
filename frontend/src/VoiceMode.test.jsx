@@ -184,4 +184,42 @@ describe("VoiceMode", () => {
       vi.useRealTimers();
     }
   });
+
+  it("asks for a short spoken reply (mode: voice)", async () => {
+    const { fc } = renderVoiceMode();
+    await fc.captured.runTurn("hi", { signal: new AbortController().signal, onToken: vi.fn(), onDone: vi.fn() });
+    const call = fetchCalls.find((c) => String(c.url).endsWith("/ask/stream"));
+    expect(JSON.parse(call.options.body).mode).toBe("voice");
+  });
+
+  it("sends recent conversation as transcription context in a header, not the URL", async () => {
+    const { fc } = renderVoiceMode({
+      getHistory: () => [
+        { role: "user", content: "Tell me about CSEN 401" },
+        { role: "assistant", content: "CSEN 401 is taught by Dr. Hany." },
+      ],
+    });
+    await fc.captured.transcribe(new Blob(["x"], { type: "audio/wav" }));
+    const call = fetchCalls.find((c) => String(c.url).endsWith("/voice/stt"));
+    expect(String(call.url)).not.toContain("CSEN");
+    expect(decodeURIComponent(call.options.headers["X-STT-Context"])).toContain("Dr. Hany");
+    expect(call.options.headers["Content-Type"]).toBe("audio/wav");
+  });
+
+  it("speaks with the browser voice when available (no server TTS call)", async () => {
+    const speaker = { isSupported: () => true, play: vi.fn(() => ({ stop: vi.fn() })), cancel: vi.fn() };
+    const { fc } = renderVoiceMode({ speaker });
+    fc.captured.speechPlayer.play("Attendance matters.", { onEnded: vi.fn() });
+    expect(speaker.play).toHaveBeenCalledWith("Attendance matters.", expect.any(Object));
+    expect(fetchCalls.some((c) => String(c.url).endsWith("/voice/tts"))).toBe(false);
+  });
+
+  it("falls back to server TTS when the browser has no voice", async () => {
+    const speaker = { isSupported: () => false, play: vi.fn(), cancel: vi.fn() };
+    const { fc } = renderVoiceMode({ speaker });
+    fc.captured.speechPlayer.play("Attendance matters.", { onEnded: vi.fn() });
+    await waitFor(() => expect(fetchCalls.some((c) => String(c.url).endsWith("/voice/tts"))).toBe(true));
+    expect(speaker.play).not.toHaveBeenCalled();
+  });
 });
+

@@ -14,6 +14,7 @@ function makeFakeRecorder() {
     start: vi.fn(),
     stop: vi.fn(() => Promise.resolve(blob)),
     cancel: vi.fn(),
+    dispose: vi.fn(),
     _setBlob: (b) => {
       blob = b;
     },
@@ -80,13 +81,15 @@ function build(overrides = {}) {
     transcribe,
     synthesize,
     runTurn,
-    createRecorderForStream: () => recorder,
+    createRecorderForStream: overrides.recorderFactory || (() => recorder),
+    speechPlayer: overrides.speechPlayer || null,
     createVad: (_stream, opts) => {
       Object.assign(vad._handlers, opts);
       return vad;
     },
     createPlaybackQueue: (opts) => {
       queue._setIdle(opts.onIdle);
+      queue._opts = opts;
       return queue;
     },
     now: () => clock,
@@ -344,4 +347,45 @@ describe("VoiceController", () => {
     expect(t.errors.some((e) => e.where === "mic" && e.fatal)).toBe(true);
     expect(t.controller.state).toBe(VoiceState.IDLE);
   });
+
+  it("uses ONE recorder for the whole session (keeps the pre-roll between turns)", async () => {
+    const recorderFactory = vi.fn(() => makeFakeRecorder());
+    const t = build({ recorderFactory });
+    await t.controller.start();
+    for (let i = 0; i < 2; i += 1) {
+      t.vad.speechStart();
+      t.vad.speechEnd();
+      await flush();
+      t.getRunTurn().opts.onDone({ answer: "" });
+      await flush();
+      t.queue._fireIdle();
+    }
+    expect(t.runTurn).toHaveBeenCalledTimes(2);
+    expect(recorderFactory).toHaveBeenCalledTimes(1);
+  });
+
+  it("End Voice disposes the recorder's audio graph", async () => {
+    const t = build();
+    await t.controller.start();
+    t.controller.stop();
+    expect(t.recorder.dispose).toHaveBeenCalled();
+  });
+
+  it("with a browser speechPlayer, answer text is spoken directly (no synthesize call)", async () => {
+    const speechPlayer = { play: vi.fn() };
+    const t = build({ speechPlayer });
+    await t.controller.start();
+    t.vad.speechStart();
+    t.vad.speechEnd();
+    await flush();
+
+    t.getRunTurn().opts.onToken("", "Attendance is important. ");
+    await flush();
+
+    expect(t.synthesize).not.toHaveBeenCalled();
+    expect(t.queue._opts.play).toBe(speechPlayer.play);
+    expect(await t.queue._enqueued[0]).toBe("Attendance is important.");
+    expect(t.controller.state).toBe(VoiceState.AI_SPEAKING);
+  });
 });
+

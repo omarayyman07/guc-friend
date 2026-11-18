@@ -176,3 +176,48 @@ def test_answer_unrelated_to_retrieved_documents_is_reported_as_general(fake_llm
 
     assert done["verification"]["status"] == "GENERAL"
     assert done["sources"] == []
+
+
+def _stream_with_mode(question, mode):
+    import json
+    events = []
+    with client.stream("POST", "/ask/stream", json={"question": question, "history": [], "mode": mode}) as response:
+        assert response.status_code == 200
+        event = None
+        for line in response.iter_lines():
+            if line.startswith("event:"):
+                event = line[6:].strip()
+            elif line.startswith("data:"):
+                events.append((event, json.loads(line[5:])))
+    return events
+
+
+def test_voice_mode_adds_spoken_reply_guidance(fake_llm, monkeypatch):
+    from app.ai.orchestrator import VOICE_REPLY_GUIDANCE
+
+    llm, chats = fake_llm
+    monkeypatch.setattr(orchestrator, "_gather_evidence", lambda *a, **k: ([], 0, a[5]))
+
+    events = _stream_with_mode("Explain recursion simply", "voice")
+    chats.append(events[0][1]["chat_id"])
+    assert VOICE_REPLY_GUIDANCE in llm.calls[0]["extra"]
+
+    events = _stream_with_mode("hi", "voice")
+    chats.append(events[0][1]["chat_id"])
+    assert VOICE_REPLY_GUIDANCE in llm.calls[1]["extra"]
+
+
+def test_text_mode_has_no_voice_guidance(fake_llm, monkeypatch):
+    from app.ai.orchestrator import VOICE_REPLY_GUIDANCE
+
+    llm, chats = fake_llm
+    monkeypatch.setattr(orchestrator, "_gather_evidence", lambda *a, **k: ([], 0, a[5]))
+
+    events = _stream_with_mode("Explain recursion simply", "text")
+    chats.append(events[0][1]["chat_id"])
+    assert VOICE_REPLY_GUIDANCE not in llm.calls[0]["extra"]
+
+
+def test_unknown_mode_is_rejected():
+    response = client.post("/ask/stream", json={"question": "hi", "history": [], "mode": "shout"})
+    assert response.status_code == 422

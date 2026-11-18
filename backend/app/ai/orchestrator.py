@@ -81,6 +81,17 @@ NO_EVIDENCE_GUIDANCE = (
     f"\"{GUESS_MARKER}\" and say who can confirm it."
 )
 
+# Voice mode: the answer is read aloud. Long, list-heavy answers are slow
+# and robotic to listen to (and cost more tokens), so ask for a short,
+# spoken-style reply. The chat still shows the text.
+VOICE_REPLY_GUIDANCE = (
+    "This reply will be spoken aloud in a voice conversation. Answer in one "
+    "to three short, natural spoken sentences unless the student asks for "
+    "more detail. No markdown, bullet points, tables, headings or links. "
+    "Say numbers and course codes the way a person would say them. If there "
+    "is more useful detail, offer it briefly at the end instead of listing it."
+)
+
 # verification status for answers that used no GUC evidence: nothing to
 # verify against, so the UI shows no "could not be verified" badge.
 GENERAL_VERIFICATION = {"status": "GENERAL", "overlap": 0.0}
@@ -1045,6 +1056,7 @@ class Orchestrator:
         user_id: str | None = None,
         background_tasks=None,
         analytics_sink: dict | None = None,
+        reply_mode: str = "text",
     ):
         """
         Same pipeline as process_message(), but yields (event, data)
@@ -1059,6 +1071,7 @@ class Orchestrator:
         """
 
         start = time.monotonic()
+        voice_guidance = VOICE_REPLY_GUIDANCE if reply_mode == "voice" else None
         stage_times = {}
         log_extra = {"request_id": request_id, "chat_id": chat_id}
         budget = ToolCallBudget()
@@ -1089,7 +1102,9 @@ class Orchestrator:
             try:
                 for delta in stream_answer(
                     self.llm, question=question, context="", history=recent_history,
-                    extra_instructions=self._build_extra_instructions(summary, pipeline_guidance=SMALL_TALK_GUIDANCE),
+                    extra_instructions=self._build_extra_instructions(
+                        summary, pipeline_guidance=_join_blocks(SMALL_TALK_GUIDANCE, voice_guidance)
+                    ),
                 ):
                     answer += delta
                     yield "token", delta
@@ -1197,7 +1212,9 @@ class Orchestrator:
         elif context is None:
             context = {"context_text": "", "evidence": [], "resolved_evidence": [], "conflicts": []}
 
-        pipeline_guidance = COMPARISON_GUIDANCE if pipeline == PIPELINE_COMPARISON else None
+        pipeline_guidance = _join_blocks(
+            COMPARISON_GUIDANCE if pipeline == PIPELINE_COMPARISON else None, voice_guidance
+        )
         if general_mode:
             pipeline_guidance = _join_blocks(pipeline_guidance, NO_EVIDENCE_GUIDANCE)
         memory_guidance = _join_blocks(_build_memory_guidance(memory_context), _build_mail_guidance(mail_context))

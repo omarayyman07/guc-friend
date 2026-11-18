@@ -12,6 +12,10 @@ class STTResult(BaseModel):
     # Audio length in seconds, when the provider reports it (Whisper's
     # verbose_json does). None means "not reported" -- never fabricated.
     duration_seconds: float | None = None
+    # Per-segment confidence from Whisper's verbose_json ({text,
+    # no_speech_prob, avg_logprob}); empty when the provider has none.
+    # Used to drop noise "words" (see stt_quality.clean_transcript).
+    segments: list[dict] = Field(default_factory=list)
 
 
 class TTSResult(BaseModel):
