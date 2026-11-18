@@ -1,7 +1,6 @@
 import time
 
 from .citation_builder import build_citations
-from .confidence import CAUTIOUS_REGENERATION_GUIDANCE
 from .context_manager import build_context
 from .conversation_manager import ConversationManager
 from .dialogue.context_selector import select_dialogue_guidance
@@ -16,15 +15,13 @@ from .tools.mail_search import MailSearchTool
 from .tools.memory_search import MemorySearchTool
 from .tools.models import ToolRequest
 from .tools.registry import ToolCallBudget, ToolRegistry
-from .verification.models import RecommendedAction
 from .verification.service import VerificationService
 from ..config import (
     MAX_HISTORY_MESSAGES,
-    MAX_REGENERATION_RETRIES,
     MIN_RETRIEVAL_CONFIDENCE_SCORE,
     RERANK_TOP_K,
-    VERIFICATION_ENABLED,
 )
+from ..llm.provider import GUESS_MARKER
 from ..llm.streaming import stream_answer
 from ..memory import policy as memory_policy
 from ..mail.models import MailContext
@@ -65,12 +62,53 @@ VERIFICATION_FALLBACK_ANSWER = (
     "office directly."
 )
 
+# Greetings and small talk go to the model (no retrieval) so GUC Friend
+# talks like a real assistant; the canned GREETING/CASUAL texts above are
+# only the fallback if generation fails.
+SMALL_TALK_GUIDANCE = (
+    "This message is a greeting or small talk. Reply warmly and naturally "
+    "in one to three short sentences, like a friendly assistant, and "
+    "invite the student to ask anything -- GUC or otherwise."
+)
+
+# Nothing relevant in the GUC documents: still answer (never refuse up
+# front). General questions are answered from general knowledge; a
+# GUC-specific fact must be labeled as a guess (see GUESS_MARKER).
+NO_EVIDENCE_GUIDANCE = (
+    "No GUC documents matched this question. If it is a general question, "
+    "just answer it well from your general knowledge. If it asks for a "
+    "GUC-specific fact, give your best guess starting with exactly "
+    f"\"{GUESS_MARKER}\" and say who can confirm it."
+)
+
+# verification status for answers that used no GUC evidence: nothing to
+# verify against, so the UI shows no "could not be verified" badge.
+GENERAL_VERIFICATION = {"status": "GENERAL", "overlap": 0.0}
+
 COMPARISON_GUIDANCE = (
     "The student is asking for a comparison. Structure the answer so "
     "each side of the comparison is clearly distinguishable (short "
     "labeled sections or a table), then briefly summarize the key "
     "difference. Only compare what the evidence actually supports."
 )
+
+def _treat_unsupported_as_general(verification: dict, confidence: dict, sources: list, mail_context) -> tuple:
+    """
+    An answer that shares almost nothing with the retrieved documents
+    (UNSUPPORTED) did not come from them -- typically a general-knowledge
+    reply to a question that happened to match an unrelated course page
+    ("explain recursion"), or a guess the answer itself labels. Citing
+    those documents would be wrong, and a "could not be verified" badge on
+    a plain general answer is exactly the strictness students complained
+    about. Report it as GENERAL with no document sources (email sources,
+    if any, are kept).
+    """
+
+    if verification.get("status") != "UNSUPPORTED":
+        return verification, confidence, sources
+
+    return dict(GENERAL_VERIFICATION), {"level": "MEDIUM"}, list(mail_context.citations)
+
 
 def _build_memory_guidance(memory_context: MemoryContext | None) -> str | None:
     """
@@ -126,38 +164,6 @@ def _merge_plan_memory(memory_context: MemoryContext | None, snippets: list[str]
     return MemoryContext(memories=(memory_context.memories if memory_context else []), context_text=combined_text)
 
 
-def _build_revision_guidance(result) -> str:
-    """
-    Targeted revision instructions built from what VerificationService
-    actually found -- layered on top of the existing generic cautious
-    guidance rather than replacing it, so a revision is both "be more
-    careful in general" and "here specifically is what was wrong."
-    """
-
-    parts = [CAUTIOUS_REGENERATION_GUIDANCE]
-
-    if result.unsupported_claims:
-
-        claims_text = "\n".join(f'- "{claim}"' for claim in result.unsupported_claims[:3])
-
-        parts.append(
-            "The following statements in your previous answer were not "
-            "supported by the evidence above -- remove them or correct "
-            "them using only what the evidence actually says:\n" + claims_text
-        )
-
-    if "number_mismatch" in result.issues:
-        parts.append(
-            "A number in your previous answer did not match any number "
-            "in the evidence above. Double-check every number you state "
-            "against the evidence -- do not restate a number that "
-            "doesn't appear there."
-        )
-
-    return "\n\n".join(parts)
-
-# Pipeline names. These are internal routing labels, logged for
-# observability -- not part of the public API response shape.
 PIPELINE_GREETING = "greeting"
 PIPELINE_CASUAL = "casual"
 PIPELINE_CALCULATION_FAST = "calculation_fast"
@@ -794,14 +800,18 @@ class Orchestrator:
 
         self._record_analytics(extraction_context)
 
-        if pipeline == PIPELINE_GREETING:
+        if pipeline in (PIPELINE_GREETING, PIPELINE_CASUAL):
+            canned = GREETING_RESPONSE if pipeline == PIPELINE_GREETING else CASUAL_RESPONSE
+            try:
+                answer = self.llm.generate_answer(
+                    question=question, context="", history=recent_history,
+                    extra_instructions=self._build_extra_instructions(summary, pipeline_guidance=SMALL_TALK_GUIDANCE),
+                ).strip() or canned
+            except Exception as error:
+                logger.warning("small_talk_generation_failed", extra={**log_extra, "error_class": type(error).__name__})
+                answer = canned
             return self._finish_shortcut(
-                chat_id, GREETING_RESPONSE, pipeline, intent_result, log_extra, start, extraction_context=extraction_context
-            )
-
-        if pipeline == PIPELINE_CASUAL:
-            return self._finish_shortcut(
-                chat_id, CASUAL_RESPONSE, pipeline, intent_result, log_extra, start, extraction_context=extraction_context
+                chat_id, answer, pipeline, intent_result, log_extra, start, extraction_context=extraction_context
             )
 
         if pipeline == PIPELINE_CALCULATION_FAST:
@@ -879,62 +889,21 @@ class Orchestrator:
 
         self._record_analytics(extraction_context)
 
-        if not documents and not mail_context.citations:
+        general_mode = False
+        context = build_context(documents) if documents else None
 
-            result = self._save_and_finish(
-                chat_id,
-                NO_INFORMATION_ANSWER,
-                sources=[],
-                verification={"status": "UNSUPPORTED", "overlap": 0.0},
-                confidence={"level": "LOW"},
-                extraction_context=extraction_context,
-            )
-
-            logger.info(
-                "request_completed",
-                extra={
-                    **log_extra,
-                    "pipeline": pipeline,
-                    "intent": intent_result.intent.value,
-                    "candidates": candidate_count,
-                    "final_chunks": 0,
-                    **stage_times,
-                    "total_ms": round((time.monotonic() - start) * 1000),
-                },
-            )
-
-            return result
-
-        context = build_context(documents)
-
-        if self._insufficient_evidence(context) and not mail_context.citations:
-
-            result = self._save_and_finish(
-                chat_id,
-                NO_INFORMATION_ANSWER,
-                sources=[],
-                verification={"status": "UNSUPPORTED", "overlap": 0.0},
-                confidence={"level": "LOW"},
-                extraction_context=extraction_context,
-            )
-
-            logger.info(
-                "request_completed",
-                extra={
-                    **log_extra,
-                    "pipeline": pipeline,
-                    "intent": intent_result.intent.value,
-                    "candidates": candidate_count,
-                    "final_chunks": len(documents),
-                    "insufficient_evidence": True,
-                    **stage_times,
-                    "total_ms": round((time.monotonic() - start) * 1000),
-                },
-            )
-
-            return result
+        if not mail_context.citations and (context is None or self._insufficient_evidence(context)):
+            # Nothing usable in the GUC documents: answer anyway (general
+            # knowledge, or a clearly labeled guess) instead of refusing.
+            general_mode = True
+            context = {"context_text": "", "evidence": [], "resolved_evidence": [], "conflicts": []}
+            logger.info("general_mode", extra={**log_extra, "final_chunks": len(documents)})
+        elif context is None:
+            context = {"context_text": "", "evidence": [], "resolved_evidence": [], "conflicts": []}
 
         pipeline_guidance = COMPARISON_GUIDANCE if pipeline == PIPELINE_COMPARISON else None
+        if general_mode:
+            pipeline_guidance = _join_blocks(pipeline_guidance, NO_EVIDENCE_GUIDANCE)
         memory_guidance = _join_blocks(_build_memory_guidance(memory_context), _build_mail_guidance(mail_context))
         dialogue_guidance = select_dialogue_guidance(build_conversation_state(recent_history))
         base_instructions = self._build_extra_instructions(
@@ -951,6 +920,7 @@ class Orchestrator:
                 pipeline_guidance, context["resolved_evidence"],
                 _join_blocks(memory_context.context_text if memory_context else None, mail_context.context_text),
                 memory_guidance, request_id, log_extra, resolution.resolved_question,
+                verify=not general_mode,
             )
         except Exception as error:
 
@@ -960,16 +930,17 @@ class Orchestrator:
 
         stage_times["generation_ms"] = round((time.monotonic() - generation_start) * 1000)
 
-        verification_dict = verification_result.legacy_dict()
-        conf = {"level": verification_result.confidence}
+        if verification_result is None:
+            verification_dict = dict(GENERAL_VERIFICATION)
+            conf = {"level": "MEDIUM"}
+        else:
+            verification_dict = verification_result.legacy_dict()
+            conf = {"level": verification_result.confidence}
 
         logger.info("generation_completed", extra={**log_extra, "verification": verification_dict["status"]})
 
-        sources = (
-            build_citations(context["resolved_evidence"]) + mail_context.citations
-            if verification_result.recommended_action != RecommendedAction.FALLBACK
-            else []
-        )
+        sources = build_citations(context["resolved_evidence"]) + mail_context.citations
+        verification_dict, conf, sources = _treat_unsupported_as_general(verification_dict, conf, sources, mail_context)
 
         result = self._save_and_finish(
             chat_id, answer, sources=sources, verification=verification_dict, confidence=conf,
@@ -989,7 +960,7 @@ class Orchestrator:
                 "conflicts": len(context["conflicts"]),
                 "verification": verification_dict["status"],
                 "confidence": conf["level"],
-                "recommended_action": verification_result.recommended_action.value,
+                "recommended_action": verification_result.recommended_action.value if verification_result else "none",
                 **stage_times,
                 "total_ms": round((time.monotonic() - start) * 1000),
             },
@@ -1024,83 +995,44 @@ class Orchestrator:
     def _generate_with_verification(
         self, question, context_text, history, extra_instructions, summary, pipeline_guidance,
         documents=None, memory_text=None, memory_guidance=None, request_id=None, log_extra=None,
-        verification_question=None,
+        verification_question=None, verify=True,
     ):
         """
-        Generates an answer, verifies it with VerificationService, and --
-        non-streaming path only -- revises up to MAX_REGENERATION_RETRIES
-        times when verification recommends it. A result that still isn't
-        PASS after the loop is replaced with a safe fallback answer
-        rather than returned as-is (Phase 5) -- unlike before, where a
-        still-UNSUPPORTED answer after the one retry was presented to the
-        user unchanged.
+        Generates the answer with exactly ONE model call, then (when there
+        was GUC evidence to check against) runs the deterministic
+        VerificationService to compute verification/confidence.
 
-        A verifier-recommended FALLBACK on the very first draft (e.g. a
-        wildly off-topic answer) skips the revision loop entirely rather
-        than spending a Groq call trying to patch something not worth
-        patching.
+        Verification labels, it never replaces: an earlier version
+        regenerated on REVISE and swapped a still-unverified answer for a
+        fallback message. That cost a second model call (slower, and it
+        burns the per-minute token limit) and replaced good answers --
+        paraphrases, general knowledge, labeled guesses -- with "I couldn't
+        verify that". Returns (answer, VerificationResult | None); None
+        when verify=False (no GUC evidence was used).
 
-        verification_question is the *resolved* standalone question
-        (falls back to the raw one if not given) -- used only for
-        verification's answer-relevance check. A real bug found live:
-        for a follow-up like "What about the second one?", the answer
-        correctly addresses the resolved topic, but that raw pronoun-
-        laden text shares almost no vocabulary with any real answer,
-        which wrongly flagged every follow-up as off-topic. generate_
-        answer() still receives the raw question + history, unchanged --
-        it already resolves follow-ups itself from conversation context,
-        exactly as before Phase 5.
+        verification_question is the resolved standalone question, used
+        only for the relevance check (a raw follow-up like "what about the
+        second one?" shares no words with a correct answer).
         """
 
         log_extra = log_extra or {}
-        documents = documents or []
-        verification_question = verification_question or question
 
         answer = self.llm.generate_answer(
             question=question, context=context_text, history=history, extra_instructions=extra_instructions
         )
 
+        if not verify:
+            return answer, None
+
         verification_logger.info("verification_started", extra=log_extra)
         result = self.verification_service.verify(
-            question=verification_question, answer=answer, evidence_documents=documents, memory_text=memory_text
+            question=verification_question or question, answer=answer,
+            evidence_documents=documents or [], memory_text=memory_text,
         )
         verification_logger.info(
             "verification_completed",
             extra={**log_extra, "recommended_action": result.recommended_action.value, "confidence": result.confidence, "issues": result.issues},
         )
-
-        attempts = 0
-
-        while (
-            VERIFICATION_ENABLED
-            and result.recommended_action == RecommendedAction.REVISE
-            and attempts < MAX_REGENERATION_RETRIES
-        ):
-
-            attempts += 1
-
-            revision_guidance = _build_revision_guidance(result)
-            retry_instructions = self._build_extra_instructions(summary, revision_guidance, pipeline_guidance, memory_guidance)
-
-            verification_logger.info("verification_revision_started", extra={**log_extra, "attempt": attempts})
-
-            answer = self.llm.generate_answer(
-                question=question, context=context_text, history=history, extra_instructions=retry_instructions
-            )
-            result = self.verification_service.verify(
-                question=verification_question, answer=answer, evidence_documents=documents, memory_text=memory_text
-            )
-
-            verification_logger.info(
-                "verification_revision_completed",
-                extra={**log_extra, "attempt": attempts, "recommended_action": result.recommended_action.value},
-            )
-
-        if VERIFICATION_ENABLED and result.recommended_action != RecommendedAction.PASS:
-            verification_logger.info(
-                "verification_fallback", extra={**log_extra, "recommended_action": result.recommended_action.value}
-            )
-            answer = VERIFICATION_FALLBACK_ANSWER
 
         return answer, result
 
@@ -1152,9 +1084,24 @@ class Orchestrator:
 
         if pipeline in (PIPELINE_GREETING, PIPELINE_CASUAL):
 
-            answer = GREETING_RESPONSE if pipeline == PIPELINE_GREETING else CASUAL_RESPONSE
+            canned = GREETING_RESPONSE if pipeline == PIPELINE_GREETING else CASUAL_RESPONSE
+            answer = ""
+            try:
+                for delta in stream_answer(
+                    self.llm, question=question, context="", history=recent_history,
+                    extra_instructions=self._build_extra_instructions(summary, pipeline_guidance=SMALL_TALK_GUIDANCE),
+                ):
+                    answer += delta
+                    yield "token", delta
+            except Exception as error:
+                logger.warning("small_talk_generation_failed", extra={**log_extra, "error_class": type(error).__name__})
+                if not answer:
+                    answer = canned
+                    yield "token", canned
+            if not answer.strip():
+                answer = canned
+                yield "token", canned
 
-            yield "token", answer
             yield "done", self._finish_shortcut(
                 chat_id, answer, pipeline, intent_result, log_extra, start, extraction_context=extraction_context
             )
@@ -1238,68 +1185,21 @@ class Orchestrator:
 
         self._record_analytics(extraction_context)
 
-        if not documents and not mail_context.citations:
+        general_mode = False
+        context = build_context(documents) if documents else None
 
-            yield "token", NO_INFORMATION_ANSWER
-
-            result = self._save_and_finish(
-                chat_id,
-                NO_INFORMATION_ANSWER,
-                sources=[],
-                verification={"status": "UNSUPPORTED", "overlap": 0.0},
-                confidence={"level": "LOW"},
-                extraction_context=extraction_context,
-            )
-
-            logger.info(
-                "request_completed",
-                extra={
-                    **log_extra,
-                    "pipeline": pipeline,
-                    "intent": intent_result.intent.value,
-                    "candidates": candidate_count,
-                    "final_chunks": 0,
-                    **stage_times,
-                    "total_ms": round((time.monotonic() - start) * 1000),
-                },
-            )
-
-            yield "done", result
-            return
-
-        context = build_context(documents)
-
-        if self._insufficient_evidence(context) and not mail_context.citations:
-
-            yield "token", NO_INFORMATION_ANSWER
-
-            result = self._save_and_finish(
-                chat_id,
-                NO_INFORMATION_ANSWER,
-                sources=[],
-                verification={"status": "UNSUPPORTED", "overlap": 0.0},
-                confidence={"level": "LOW"},
-                extraction_context=extraction_context,
-            )
-
-            logger.info(
-                "request_completed",
-                extra={
-                    **log_extra,
-                    "pipeline": pipeline,
-                    "intent": intent_result.intent.value,
-                    "candidates": candidate_count,
-                    "final_chunks": len(documents),
-                    "insufficient_evidence": True,
-                    **stage_times,
-                    "total_ms": round((time.monotonic() - start) * 1000),
-                },
-            )
-
-            yield "done", result
-            return
+        if not mail_context.citations and (context is None or self._insufficient_evidence(context)):
+            # Nothing usable in the GUC documents: answer anyway (general
+            # knowledge, or a clearly labeled guess) instead of refusing.
+            general_mode = True
+            context = {"context_text": "", "evidence": [], "resolved_evidence": [], "conflicts": []}
+            logger.info("general_mode", extra={**log_extra, "final_chunks": len(documents)})
+        elif context is None:
+            context = {"context_text": "", "evidence": [], "resolved_evidence": [], "conflicts": []}
 
         pipeline_guidance = COMPARISON_GUIDANCE if pipeline == PIPELINE_COMPARISON else None
+        if general_mode:
+            pipeline_guidance = _join_blocks(pipeline_guidance, NO_EVIDENCE_GUIDANCE)
         memory_guidance = _join_blocks(_build_memory_guidance(memory_context), _build_mail_guidance(mail_context))
         dialogue_guidance = select_dialogue_guidance(build_conversation_state(recent_history))
         extra_instructions = self._build_extra_instructions(
@@ -1341,21 +1241,25 @@ class Orchestrator:
         # runs (the richer VerificationService, not the bare legacy
         # verify()) purely to compute an honest confidence/logging signal
         # for the already-streamed answer.
-        verification_logger.info("verification_started", extra=log_extra)
-        verification_result = self.verification_service.verify(
-            question=resolution.resolved_question,
-            answer=full_answer,
-            evidence_documents=context["resolved_evidence"],
-            memory_text=_join_blocks(memory_context.context_text if memory_context else None, mail_context.context_text),
-        )
-        verification_logger.info(
-            "verification_completed",
-            extra={**log_extra, "recommended_action": verification_result.recommended_action.value, "confidence": verification_result.confidence},
-        )
-
-        verification_dict = verification_result.legacy_dict()
-        conf = {"level": verification_result.confidence}
+        if general_mode:
+            verification_dict = dict(GENERAL_VERIFICATION)
+            conf = {"level": "MEDIUM"}
+        else:
+            verification_logger.info("verification_started", extra=log_extra)
+            verification_result = self.verification_service.verify(
+                question=resolution.resolved_question,
+                answer=full_answer,
+                evidence_documents=context["resolved_evidence"],
+                memory_text=_join_blocks(memory_context.context_text if memory_context else None, mail_context.context_text),
+            )
+            verification_logger.info(
+                "verification_completed",
+                extra={**log_extra, "recommended_action": verification_result.recommended_action.value, "confidence": verification_result.confidence},
+            )
+            verification_dict = verification_result.legacy_dict()
+            conf = {"level": verification_result.confidence}
         sources = build_citations(context["resolved_evidence"]) + mail_context.citations
+        verification_dict, conf, sources = _treat_unsupported_as_general(verification_dict, conf, sources, mail_context)
 
         logger.info("generation_completed", extra={**log_extra, "verification": verification_dict["status"]})
 

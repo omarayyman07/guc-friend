@@ -1,7 +1,7 @@
 from collections.abc import Iterator
 
 from ..config import LLM_MAX_TOKENS, LLM_MODEL, LLM_TEMPERATURE
-from .provider import LLMProvider, build_messages
+from .provider import LLMProvider, build_messages, reasoning_kwargs
 
 
 def stream_answer(
@@ -25,6 +25,7 @@ def stream_answer(
         temperature=LLM_TEMPERATURE,
         max_tokens=LLM_MAX_TOKENS,
         stream=True,
+        **reasoning_kwargs(),
     )
 
     for chunk in stream:

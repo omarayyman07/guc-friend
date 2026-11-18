@@ -21,7 +21,7 @@ def _parse_events(lines):
 
 
 def test_stream_greeting_short_circuit():
-    """Cheap, no LLM call needed -- exercises the streaming wire format."""
+    """Cheap (one small LLM reply, no retrieval) -- exercises the streaming wire format."""
 
     chat_id = None
 
@@ -47,7 +47,10 @@ def test_stream_greeting_short_circuit():
 
     assert done_data["chat_id"] == chat_id
     assert done_data["message_id"] is not None
-    assert "Hello" in done_data["answer"]
+    # Since 2026-11-18 the greeting is a real (streamed) model reply; the
+    # canned "Hello! I'm GUC Friend..." is only the fallback.
+    assert done_data["answer"].strip()
+    assert done_data["sources"] == []
 
     client.delete(f"/chats/{chat_id}")
 

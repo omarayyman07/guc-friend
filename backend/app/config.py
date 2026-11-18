@@ -54,11 +54,19 @@ RERANK_TOP_K = int(os.getenv("RERANK_TOP_K", "5"))
 
 # Request limits.
 MAX_QUESTION_LENGTH = int(os.getenv("MAX_QUESTION_LENGTH", "4000"))
-MAX_HISTORY_MESSAGES = int(os.getenv("MAX_HISTORY_MESSAGES", "8"))
+MAX_HISTORY_MESSAGES = int(os.getenv("MAX_HISTORY_MESSAGES", "16"))
 
 # Generation tuning.
 LLM_TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0"))
 LLM_MAX_TOKENS = int(os.getenv("LLM_MAX_TOKENS", "1500"))
+# How long gpt-oss "thinks" before answering: low|medium|high. Reasoning
+# happens before the first visible word, so it directly sets how long the
+# student waits. "low" keeps chat snappy; raise it only if answers get
+# noticeably worse.
+LLM_REASONING_EFFORT = os.getenv("LLM_REASONING_EFFORT", "low").lower()
+# Older turns re-sent to the model are cut to this many characters each,
+# so a longer conversation memory doesn't blow the per-minute token limit.
+HISTORY_MESSAGE_MAX_CHARS = int(os.getenv("HISTORY_MESSAGE_MAX_CHARS", "1200"))
 
 # Verification / regeneration.
 VERIFICATION_ENABLED = os.getenv("VERIFICATION_ENABLED", "true").lower() == "true"

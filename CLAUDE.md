@@ -4996,3 +4996,106 @@ So the server never talks to GUC mail itself.
     pilot, not for the whole university).
   - Long-term options: Egyptian hosting (test reachability first), or GUC
     IT approval through AD FS.
+
+---
+
+# NATURAL ASSISTANT: LESS STRICT, SMARTER (appended 2026-11-18)
+
+Design: `docs/superpowers/specs/2026-11-18-natural-assistant-design.md`.
+Plan: `docs/superpowers/plans/2026-11-18-natural-assistant.md`. The owner
+asked for a real conversational assistant, with **speed and fluidity
+ranked above any feature**.
+
+- **Prompt (`app/llm/provider.py`)** is rewritten and shorter. It
+  distinguishes two kinds of question:
+  - **General:** answered freely from model knowledge.
+  - **GUC-specific:** documents, email and memory come first. A fact that
+    isn't covered may be guessed, but only after the exact marker
+    `GUESS_MARKER` ("I couldn't find this in the GUC documents — my best
+    guess:"), plus who to confirm with.
+  - Kept or added:
+    - the injection rule is kept;
+    - today's date goes in the system message;
+    - it replies in the student's language;
+    - it asks one clarifying question when a question is genuinely
+      ambiguous.
+  - Empty context is sent as "(no GUC documents matched this question)".
+- **Greetings/small talk:** the model now writes a streamed reply
+  (`SMALL_TALK_GUIDANCE`).
+  - No retrieval or memory lookup happens.
+  - The canned `GREETING_RESPONSE`/`CASUAL_RESPONSE` are only the fallback
+    when generation fails.
+- **No pre-generation refusal.** Previously, both the "no documents" and
+  the "insufficient evidence" gates returned `NO_INFORMATION_ANSWER`. They
+  now set `general_mode`:
+  - the context is emptied and `NO_EVIDENCE_GUIDANCE` is added;
+  - verification is skipped;
+  - `verification = {"status": "GENERAL", "overlap": 0.0}`, confidence is
+    MEDIUM, sources are `[]`.
+
+  The frontend hides the "could not be verified" badge for `GENERAL`.
+- **Verification labels, never replaces.** `_generate_with_verification`
+  makes exactly one model call. The REVISE regeneration loop and the
+  `VERIFICATION_FALLBACK_ANSWER` swap are gone (that saves one Groq call
+  on `/ask`), along with `_build_revision_guidance`. Sources are no longer
+  dropped on FALLBACK.
+- **UNSUPPORTED is reported as GENERAL.** An UNSUPPORTED result means the
+  answer shares almost nothing with the retrieved docs: either general
+  knowledge for a question that happened to match an unrelated course
+  page, or a guess the answer labels itself.
+  `_treat_unsupported_as_general()` reports it as `GENERAL` with no
+  document sources; email sources are kept.
+- **Verification was the hidden post-answer wait.** On the server it ran
+  4–6 s after streaming finished, while the composer stayed locked
+  waiting for `done`. Cause:
+  - `_SemanticGrounding` embedded up to 150 evidence "sentences";
+  - bullet lists without full stops made ~1000-char units, and the ONNX
+    batch is padded to the longest one;
+  - cosine was computed in pure Python.
+
+  Fix:
+  - keep only the 16 units sharing the most words with the answer;
+  - cap each unit at 200 chars;
+  - do the check as one numpy matrix product.
+
+  Measured: 1.25 s → 0.19–0.28 s locally. All 25 verification tests
+  still pass.
+- **Config:**
+  - `MAX_HISTORY_MESSAGES` goes from 8 to 16;
+  - new `HISTORY_MESSAGE_MAX_CHARS=1200` (each re-sent turn is capped);
+  - new `LLM_REASONING_EFFORT=low`, sent as `reasoning_effort` for
+    gpt-oss/qwen3 only (`reasoning_kwargs()`). Reasoning happens before
+    the first visible word, so it sets the wait.
+- **Tests:**
+  - `tests/test_prompt.py` (7);
+  - `tests/test_orchestrator_natural.py` (6, with a stand-in LLM, no
+    Groq);
+  - frontend GENERAL-badge test.
+
+  Results: deterministic backend 650 passed; frontend 72 passed.
+
+## The real cause of slowness: Groq's free-tier token cap
+
+Measured 2026-11-18 via the `x-ratelimit-*` response headers:
+- every chat model on this Groq account (`gpt-oss-120b`, `gpt-oss-20b`,
+  `qwen3.8-27b`) is capped at **8,000 tokens per minute**, shared by
+  every user;
+- one document-backed answer uses about 4–5k tokens;
+- from the second question in a minute on, the Groq SDK silently waits on
+  429s (`max_retries`), which is where the 10–30 s first-token times come
+  from. The server logs show `generation_ms` from 1.2 s up to 30 s for
+  similar questions.
+
+Only a Groq plan upgrade fixes this; trimming tokens only helps at the
+margin.
+
+## Local knowledge base changed: evaluation baseline no longer matches
+
+The local `knowledge_index.db` and `chroma_db/` were already modified in
+the working tree when this session started. They now hold 64 documents
+(course pages, syllabi), and **no longer contain the CSEN202 assignment
+or the make-up exam schedules** that RET-005/6/7, EM-*, MDF-002, MD-001
+and XD-001 expect. The offline evaluation therefore drops to 86.2%, with
+Recall@3 at 52.9%. That is a data change, not a code regression. The
+baseline was deliberately **not** re-saved. Decide whether to re-ingest
+those documents or rewrite the retrieval cases against the new corpus.

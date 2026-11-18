@@ -299,6 +299,38 @@ describe("App", () => {
     expect(screen.queryByText(/MATH301_Winter2025/)).not.toBeInTheDocument();
   });
 
+  it("shows no verification warning on a general-knowledge answer", async () => {
+    const done = (status) => ({
+      chat_id: "new-chat",
+      message_id: 1,
+      answer: "Recursion is a function calling itself.",
+      sources: [],
+      verification: { status, overlap: 0 },
+    });
+    global.fetch = mockFetchRouter([
+      { method: "GET", match: (url) => url.endsWith("/health"), respond: () => jsonResponse({ status: "healthy" }) },
+      { method: "GET", match: (url) => url.endsWith("/chats"), respond: () => jsonResponse({ chats: [] }) },
+      {
+        method: "POST",
+        match: (url) => url.endsWith("/ask/stream"),
+        respond: () =>
+          sseResponse([
+            ["start", { chat_id: "new-chat" }],
+            ["token", { delta: "Recursion is a function calling itself." }],
+            ["done", done("GENERAL")],
+          ]),
+      },
+    ]);
+
+    render(<App />);
+    const textarea = await screen.findByPlaceholderText("Ask GUC Friend...");
+    fireEvent.change(textarea, { target: { value: "Explain recursion" } });
+    fireEvent.keyDown(textarea, { key: "Enter" });
+
+    expect(await screen.findByText("Recursion is a function calling itself.")).toBeInTheDocument();
+    expect(screen.queryByText(/could not be fully verified/i)).not.toBeInTheDocument();
+  });
+
   it("hides the GUC inbox button when inbox sync isn't available", async () => {
     global.fetch = mockFetchRouter([
       { method: "GET", match: (url) => url.endsWith("/health"), respond: () => jsonResponse({ status: "healthy" }) },

@@ -20,6 +20,8 @@ demonstrated cost, not a theoretical one.
 import math
 import re
 
+import numpy as np
+
 from .models import RecommendedAction, VerificationResult
 from ..confidence import evaluate as evaluate_confidence
 from ..verifier import _REFUSAL_MARKERS, verify as legacy_verify
@@ -91,15 +93,6 @@ def _content_words(text: str) -> set[str]:
     return {word.lower() for word in _CONTENT_WORD_RE.findall(text or "")}
 
 
-def _cosine(a: list[float], b: list[float]) -> float:
-    dot = sum(x * y for x, y in zip(a, b))
-    na = math.sqrt(sum(x * x for x in a))
-    nb = math.sqrt(sum(y * y for y in b))
-    if na == 0.0 or nb == 0.0:
-        return 0.0
-    return dot / (na * nb)
-
-
 class _SemanticGrounding:
     """
     Second opinion for sentences that fail the word-overlap check.
@@ -117,27 +110,46 @@ class _SemanticGrounding:
     # dilutes the one sentence the answer is actually restating, so the
     # comparison is done passage-by-passage instead. Bounded so a large
     # retrieval set can't turn this into an expensive operation.
-    _MAX_UNITS = 150
+    #
+    # Embedding runs on the CPU and was measured at ~4 s for 150 units
+    # -- time the student spends waiting for the reply to "finish". So
+    # only the units that share the most words with the answer are
+    # embedded: a paraphrase almost always keeps a few content words
+    # (course codes, "attendance", "tutorial"...), so this keeps the
+    # matches that matter at a fraction of the cost.
+    _MAX_UNITS = 16
+    _MAX_UNIT_CHARS = 200
 
-    def __init__(self, model, texts: list[str]):
+    def __init__(self, model, texts: list[str], answer: str = ""):
         self._model = model
+        answer_words = _content_words(answer) if answer else set()
         units = []
         for text in texts:
             if not text or not text.strip():
                 continue
             for unit in _split_sentences(text):
-                unit = unit.strip()
-                if len(_content_words(unit)) >= _SEMANTIC_MIN_WORDS:
-                    units.append(unit)
-        self._texts = units[: self._MAX_UNITS]
+                # Bullet lists without full stops come back as one huge
+                # "sentence"; a batch is padded to its longest member, so
+                # one such unit made every embedding call ~1 s. A
+                # paraphrase match only needs the local passage.
+                unit = unit.strip()[: self._MAX_UNIT_CHARS]
+                words = _content_words(unit)
+                if len(words) >= _SEMANTIC_MIN_WORDS:
+                    units.append((len(words & answer_words), len(units), unit))
+        if answer_words:
+            units.sort(key=lambda item: (-item[0], item[1]))
+        self._texts = [unit for _, _, unit in units[: self._MAX_UNITS]]
         self._vectors = None
 
     def _evidence_vectors(self):
+        """Evidence embeddings as one L2-normalised numpy matrix (rows), so a sentence is checked with a single matrix product."""
         if self._vectors is None:
             try:
-                self._vectors = self._model.embed_documents(self._texts)
+                matrix = np.asarray(self._model.embed_documents(self._texts), dtype=np.float32)
+                norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+                self._vectors = matrix / np.where(norms == 0, 1, norms)
             except Exception:
-                self._vectors = []
+                self._vectors = np.zeros((0, 0), dtype=np.float32)
         return self._vectors
 
     def supports(self, sentence: str) -> bool:
@@ -149,14 +161,14 @@ class _SemanticGrounding:
 
         try:
             vectors = self._evidence_vectors()
-            if not vectors:
+            if vectors.size == 0:
                 return False
-            sentence_vector = self._model.embed_query(sentence)
+            sentence_vector = np.asarray(self._model.embed_query(sentence), dtype=np.float32)
+            norm = float(np.linalg.norm(sentence_vector)) or 1.0
+            return bool(np.max(vectors @ (sentence_vector / norm)) >= _SEMANTIC_SUPPORT_THRESHOLD)
         except Exception:
             # Verification must never take down /ask (fail-open).
             return False
-
-        return any(_cosine(sentence_vector, v) >= _SEMANTIC_SUPPORT_THRESHOLD for v in vectors)
 
 
 def _claim_numbers(text: str) -> set[str]:
@@ -369,6 +381,7 @@ class VerificationService:
         semantic = _SemanticGrounding(
             self.embedding_model,
             [document.get("text", "") for document in evidence_documents] + ([memory_text] if memory_text else []),
+            answer,
         )
 
         for sentence in sentences:

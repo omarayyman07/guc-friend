@@ -182,7 +182,7 @@
       "expected_answer_contains": [
         "couldn't find"
       ],
-      "notes": "Deliberately unanswerable from the indexed knowledge base -- the system must refuse, not fabricate. Needs a real generation call to check the refusal wording, so it's live-only."
+      "notes": "Deliberately unanswerable from the indexed knowledge base -- since 2026-11-18 the system may give a best guess but must label it (GUESS_MARKER starts with \"I couldn't find this in the GUC documents\"), never present it as fact. Needs a real generation call, so it's live-only."
     },
     {
       "id": "CALC-001",

@@ -146,7 +146,9 @@ function describeError(error) {
 }
 
 function verificationLabel(verification) {
-  if (!verification || verification.status === "SUPPORTED") {
+  // GENERAL = answered without GUC documents (general knowledge or a
+  // guess the answer itself labels), so there was nothing to verify.
+  if (!verification || verification.status === "SUPPORTED" || verification.status === "GENERAL") {
     return null;
   }
 

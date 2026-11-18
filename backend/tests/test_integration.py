@@ -177,6 +177,7 @@ def test_calculation_looking_question_still_gets_real_evidence(cleanup_chats):
 
 
 def test_unanswerable_question_is_grounded_refusal(cleanup_chats):
+    """Not in the documents: the answer must say so (a labeled guess starts with "I couldn't find this in the GUC documents")."""
     response = client.post(
         "/ask",
         json={
