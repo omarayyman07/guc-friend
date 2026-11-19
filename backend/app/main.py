@@ -274,7 +274,10 @@ def root():
     # With a bundled frontend this path is the app itself; without one
     # it stays the original API banner.
     if SERVE_FRONTEND:
-        return FileResponse(FRONTEND_DIST / "index.html")
+        # no-cache: browsers must re-check the page on every visit, or they
+        # keep showing an old version after a deploy (seen 2026-11-19). The
+        # JS/CSS it loads have content-hashed names, so those still cache.
+        return FileResponse(FRONTEND_DIST / "index.html", headers={"Cache-Control": "no-cache"})
 
     return {
         "name": "GUC Friend",
