@@ -23,7 +23,7 @@ class SiteIndex:
             connection.row_factory = sqlite3.Row
             try:
                 rows = connection.execute(
-                    "SELECT url, title, chunk_index, text, embedding FROM site_chunks ORDER BY url, chunk_index"
+                    "SELECT url, title, chunk_index, text, embedding, crawled_at FROM site_chunks ORDER BY url, chunk_index"
                 ).fetchall()
             finally:
                 connection.close()

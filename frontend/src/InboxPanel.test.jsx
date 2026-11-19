@@ -202,6 +202,27 @@ describe("InboxPanel", () => {
       expect(polls).toBeGreaterThan(1);
     });
 
+    it("re-checks the status when the connect request times out instead of claiming nothing was sent", async () => {
+      let statusCalls = 0;
+      const request = vi.fn(async (path, options = {}) => {
+        const key = `${options.method || "GET"} ${path}`;
+        if (key === "GET /mail/status") return json(NOT_CONNECTED);
+        if (key === "GET /guc/status") {
+          statusCalls += 1;
+          return json(GUC_READY);
+        }
+        if (key === "POST /guc/connect") throw new DOMException("The operation was aborted.", "AbortError");
+        throw new Error(`Unhandled ${key}`);
+      });
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      await screen.findByLabelText("GUC password");
+      fillForm();
+      fireEvent.click(screen.getByRole("button", { name: "Connect GUC" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/couldn't confirm/i);
+      expect(screen.queryByText(/Nothing was sent/)).not.toBeInTheDocument();
+      await waitFor(() => expect(statusCalls).toBeGreaterThan(1));
+    });
+
     it("shows a reconnect hint when the last connect is older than 3 days", async () => {
       const old = new Date(Date.now() - 4 * 24 * 3600 * 1000).toISOString();
       const request = fakeRequest({

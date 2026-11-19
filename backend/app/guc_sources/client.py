@@ -23,6 +23,9 @@ PORTAL_BASE = "https://apps.guc.edu.eg/student_ext/"
 CMS_BASE = "https://cms.guc.edu.eg/"
 
 _REDIRECT_PAGE_MAX_CHARS = 2000
+# The sign-in check must answer well inside the browser's 15 s request
+# timeout, or the student is told nothing happened while it did.
+VERIFY_TIMEOUT_SECONDS = 10.0
 
 
 class GucAuthError(Exception):
@@ -52,21 +55,23 @@ class GucSession:
     def closed(self) -> bool:
         return self._closed
 
-    def _request(self, method: str, url: str, **kwargs):
+    def _request(self, method: str, url: str, timeout: float | None = None, **kwargs):
         if self._closed:
             raise GucUnreachable("The GUC session is closed.")
         try:
-            response = self._http.request(method, url, timeout=self._timeout, **kwargs)
+            response = self._http.request(method, url, timeout=timeout or self._timeout, **kwargs)
         except Exception:
             raise GucUnreachable() from None
-        if response.status_code == 401:
-            raise GucAuthError()
         if response.status_code >= 400:
-            raise GucUnreachable(f"GUC answered {response.status_code} for {urlsplit(url).path}.")
+            status = response.status_code
+            response.close()  # drop the response (and, through its hooks, the auth object) before raising
+            if status == 401:
+                raise GucAuthError()
+            raise GucUnreachable(f"GUC answered {status} for {urlsplit(url).path}.")
         return response
 
     def verify_portal(self) -> None:
-        self._request("GET", PORTAL_BASE + "index.aspx")
+        self._request("GET", PORTAL_BASE + "index.aspx", timeout=VERIFY_TIMEOUT_SECONDS)
 
     def get(self, url: str) -> str:
         text = self._request("GET", url).text

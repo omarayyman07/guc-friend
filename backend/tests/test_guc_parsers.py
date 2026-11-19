@@ -68,7 +68,7 @@ def test_parse_notifications_full_body():
     assert quiz.item_date == "2026-11-18"
     assert "Quiz 7" in quiz.title
     assert "PDA design" in quiz.text
-    assert "Haytham Osman Ismail" in quiz.text
+    assert "Staff Member E" in quiz.text
 
 
 def test_parse_schedule_days():
@@ -149,3 +149,14 @@ def test_parsers_never_raise_on_garbage(html):
     assert parse_course_grades(html, "X") == []
     assert aspnet_form_fields(html) == {}
     assert parse_redirect_token(html) is None
+
+
+def test_fixtures_carry_no_real_staff_contacts():
+    import re
+
+    for path in FIXTURES.glob("*.html"):
+        html = path.read_text(encoding="utf-8")
+        assert not re.search(r"[A-Za-z0-9._-]+@guc\.edu\.eg", html), path.name
+    for item in parse_notifications(page("portal_notifications.html")):
+        author = next(line for line in item.text.splitlines() if line.startswith("From: "))
+        assert author.startswith("From: Staff Member"), author

@@ -943,7 +943,7 @@ class Orchestrator:
             return self._save_and_finish(chat_id, RETRIEVAL_FAILURE_ANSWER, extraction_context=extraction_context)
 
         stage_times["retrieval_ms"] = round((time.monotonic() - retrieval_start) * 1000)
-        documents = _make_room_for_personal(documents, len(mail_context.context_text))
+        documents = _make_room_for_personal(documents, mail_context.non_email_chars)
 
         logger.info(
             "retrieval_completed",
@@ -1244,7 +1244,7 @@ class Orchestrator:
             return
 
         stage_times["retrieval_ms"] = round((time.monotonic() - retrieval_start) * 1000)
-        documents = _make_room_for_personal(documents, len(mail_context.context_text))
+        documents = _make_room_for_personal(documents, mail_context.non_email_chars)
 
         logger.info(
             "retrieval_completed",

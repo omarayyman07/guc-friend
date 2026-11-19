@@ -211,3 +211,33 @@ def test_long_website_page_found_with_site_threshold(tmp_path, make_service, emb
     hits, _ = service.search(None, "Is there a bus service?")
     assert hits and hits[0].citation["type"] == "website"
     assert service.search(None, "What is the capital of France?")[0] == []
+
+
+def test_website_hit_label_carries_read_date(tmp_path, make_service, embedding_model):
+    site = tmp_path / "site.db"
+    write_site(site, embedding_model, [
+        ("https://www.guc.edu.eg/en/facilities_services/transportation.aspx", "Transportation", TRANSPORT_PAGE),
+    ])
+    hits, _ = make_service(site_path=site).search(None, "Is there a bus service?")
+    assert "read 2026-11-19" in hits[0].label
+
+
+def test_embedding_pause_scales_with_batch_time(make_service, monkeypatch):
+    import app.guc_sources.service as service_module
+
+    pauses = []
+    monkeypatch.setattr(service_module.time, "sleep", lambda seconds: pauses.append(seconds))
+    clock = {"now": 0.0}
+    monkeypatch.setattr(service_module.time, "perf_counter", lambda: clock["now"])
+
+    class Slow:
+        def embed_documents(self, texts):
+            clock["now"] += 0.5  # each batch "takes" 0.5 s
+            return [[0.1] * 384 for _ in texts]
+
+        def embed_query(self, query):
+            return [0.1] * 384
+
+    service = make_service(model=Slow())
+    service.save_cms_file(DATABASE, LECTURE_9, "word " * 20000)  # several batches
+    assert pauses and min(pauses) >= 0.5

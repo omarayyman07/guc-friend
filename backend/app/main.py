@@ -767,6 +767,7 @@ def delete_all_mail(
 
     mail_service.database.revoke_tokens(current_user.id)
     import_relay.cancel_for_user(current_user.id)
+    connect_jobs.cancel(current_user.id)
     guc_service.delete_all(current_user.id)
 
     return mail_service.delete_all(current_user.id)
@@ -887,6 +888,8 @@ def connect_guc(
     password = request.password.get_secret_value()
     session = GucSession(username_from_email(guc_email), password)
 
+    # "from None" everywhere below: no exception chain may keep a reference
+    # path back to the session's auth object (and so the password).
     try:
         session.verify_portal()
     except GucAuthError:
@@ -894,16 +897,18 @@ def connect_guc(
         raise HTTPException(
             status_code=400,
             detail="GUC rejected that email or password. GUC Friend uses the name before @ as your GUC username.",
-        )
+        ) from None
     except GucUnreachable:
         session.close()
-        raise HTTPException(status_code=503, detail="GUC's portal didn't answer. Nothing was collected; try again later.")
+        raise HTTPException(
+            status_code=503, detail="GUC's portal didn't answer. Nothing was collected; try again later."
+        ) from None
 
     try:
         guc_job = connect_jobs.start(current_user.id, session)
     except ConnectBusy:
         session.close()
-        raise HTTPException(status_code=409, detail="A GUC connect is already running for your account.")
+        raise HTTPException(status_code=409, detail="A GUC connect is already running for your account.") from None
 
     email = {"status": "unavailable", "job": None}
 
@@ -944,6 +949,8 @@ def delete_guc_data(
     current_user: UserPublic = Depends(get_current_user),
     _rate_limit=Depends(rate_limit("api")),
 ):
+
+    connect_jobs.cancel(current_user.id)
 
     return guc_service.delete_all(current_user.id)
 

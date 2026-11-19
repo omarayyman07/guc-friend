@@ -39,3 +39,7 @@ class MailContext(BaseModel):
     # Scored, labelled chunks behind context_text, so email can be merged
     # with CMS/portal/website hits under one budget (app/personal_evidence.py).
     hits: list[SourceHit] = Field(default_factory=list)
+    # Characters of context_text that came from sources other than email
+    # (CMS, portal, website). Documents make room for exactly this much,
+    # so email-only evidence behaves as it did before GUC sources.
+    non_email_chars: int = 0

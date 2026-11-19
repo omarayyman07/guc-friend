@@ -168,10 +168,18 @@ class GucSourcesDatabase:
                 (user_id,),
             ).fetchall()
 
-    def delete_unlinked_files(self) -> int:
+    def delete_unlinked_files(self, min_age_seconds: int = 1800) -> int:
+        """
+        Remove CMS files no user links to -- but only ones stored at least
+        min_age_seconds ago: a connect that's still running stores files
+        first and links them at the end, so a younger unlinked file may be
+        about to be linked by someone else's connect.
+        """
+        cutoff = datetime.fromtimestamp(datetime.now(timezone.utc).timestamp() - min_age_seconds, timezone.utc)
         with self._connect() as connection:
             orphans = [row["path"] for row in connection.execute(
-                "SELECT path FROM guc_cms_files WHERE path NOT IN (SELECT path FROM guc_user_files)"
+                "SELECT path FROM guc_cms_files WHERE path NOT IN (SELECT path FROM guc_user_files) AND stored_at < ?",
+                (cutoff.isoformat(),),
             )]
             connection.executemany("DELETE FROM guc_cms_file_chunks WHERE path = ?", [(p,) for p in orphans])
             connection.executemany("DELETE FROM guc_cms_files WHERE path = ?", [(p,) for p in orphans])

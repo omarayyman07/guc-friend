@@ -146,3 +146,23 @@ def test_fetch_cms_file_failed_download_returns_none():
     ref = CmsFileRef(path="/Uploads/70/126/1/l1.pdf", title="L1", type_label="Lecture slides", week="2026-9-5")
     session, _ = make_session({("GET", CMS_BASE.rstrip("/") + ref.path): (500, "oops")})
     assert fetch_cms_file(session, ref) is None
+
+
+def test_verify_portal_uses_a_short_timeout():
+    seen = {}
+
+    class Recording(FakeHttp):
+        def request(self, method, url, timeout=None, **kwargs):
+            seen["timeout"] = timeout
+            return super().request(method, url, timeout=timeout, **kwargs)
+
+    session = GucSession("test.student", PASSWORD, http=Recording(portal_routes()))
+    session.verify_portal()
+    assert seen["timeout"] <= 10
+
+
+def test_auth_error_carries_no_context():
+    session, _ = make_session({("GET", PORTAL_BASE + "index.aspx"): (401, "denied")})
+    with pytest.raises(GucAuthError) as caught:
+        session.verify_portal()
+    assert caught.value.__context__ is None and caught.value.__cause__ is None

@@ -51,6 +51,7 @@ def merge_personal_evidence(hit_lists: list[list[SourceHit]], max_chars: int, no
     citations: list[dict] = []
     cited: set[tuple] = set()
     used = 0
+    non_email = 0
 
     for hit in hits:
         block = f"[{hit.label}]\n{hit.text}"
@@ -61,6 +62,8 @@ def merge_personal_evidence(hit_lists: list[list[SourceHit]], max_chars: int, no
             block = block[:remaining]
         blocks.append(block)
         used += len(block) + 2
+        if hit.source != "email":
+            non_email += len(block) + 2
         key = (hit.citation.get("type"), hit.citation.get("document"))
         if key not in cited:
             cited.add(key)
@@ -71,4 +74,4 @@ def merge_personal_evidence(hit_lists: list[list[SourceHit]], max_chars: int, no
     text = "\n\n".join(blocks)
     if notes:
         text = "\n".join(notes) + "\n\n" + text
-    return MailContext(context_text=text, citations=citations, hits=hits)
+    return MailContext(context_text=text, citations=citations, hits=hits, non_email_chars=non_email)

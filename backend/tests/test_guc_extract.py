@@ -105,3 +105,9 @@ def test_redacts_other_credential_labels():
 def test_redaction_keeps_ordinary_text():
     text = "Passwords must be hashed in Milestone 2"
     assert redact_credentials(text) == text
+
+
+def test_redacts_credential_table_rows():
+    result = redact_credentials("Mail | lab@example.com\nPassword | 2020Dblab")
+    assert "lab@example.com" in result
+    assert "2020Dblab" not in result

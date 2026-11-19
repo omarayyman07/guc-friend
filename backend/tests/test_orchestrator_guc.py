@@ -153,3 +153,14 @@ def test_make_room_never_goes_below_min_keep():
 
     documents = _docs(1000, 1000, 1000, 1000)
     assert len(_make_room_for_personal(documents, personal_chars=3000, min_keep=3)) == 3
+
+
+def test_merge_reports_only_new_source_chars():
+    from app.personal_evidence import SourceHit, merge_personal_evidence
+
+    email = SourceHit(score=0.9, label="Email", text="e" * 500, source="email",
+                      citation={"type": "email", "document": "A", "page": None})
+    portal = SourceHit(score=0.8, label="Portal", text="p" * 700, source="portal",
+                       citation={"type": "portal", "document": "B", "page": None})
+    assert merge_personal_evidence([[email]], 3000).non_email_chars == 0
+    assert 700 <= merge_personal_evidence([[email], [portal]], 3000).non_email_chars < 800

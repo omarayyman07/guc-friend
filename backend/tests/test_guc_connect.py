@@ -290,3 +290,72 @@ def test_connect_jobs_unit_busy(tmp_path):
     while jobs.latest_for_user("user-x")["status"] == "running" and time.time() < deadline:
         time.sleep(0.05)
     assert jobs.latest_for_user("user-x")["status"] == "done"
+
+
+# ---- final-review fixes ------------------------------------------------
+
+
+def test_delete_during_connect_stops_it_and_nothing_comes_back(monkeypatch, tmp_path):
+    release = {"go": False}
+
+    def hold():
+        while not release["go"]:
+            time.sleep(0.01)
+
+    env = Env(monkeypatch, tmp_path, routes=all_routes(hooks={411: hold}))
+    env.connect()
+    deadline = time.time() + 30
+    while not env.service.database.get_user_chunks(TEST_USER_ID) and time.time() < deadline:
+        time.sleep(0.05)  # portal saved, connect now held on the second course
+    assert client.delete("/guc").status_code == 200
+    release["go"] = True
+    job = env.wait_done()
+    assert job["status"] == "cancelled"
+    assert env.sessions[0].closed
+    assert env.service.database.get_user_chunks(TEST_USER_ID) == []
+    assert env.service.database.linked_paths(TEST_USER_ID) == []
+    assert env.service.database.get_connection(TEST_USER_ID) is None
+
+
+def test_connect_cut_short_still_records_last_connect(monkeypatch, tmp_path):
+    routes = all_routes()
+    routes[("GET", CMS_BASE + "apps/student/HomePageStn.aspx")] = (401, "signed out")
+    env = Env(monkeypatch, tmp_path, routes=routes)
+    env.connect()
+    assert env.wait_done()["status"] == "failed"
+    connection = env.service.database.get_connection(TEST_USER_ID)
+    assert connection is not None and connection["last_status"] == "partial"
+
+
+def test_failing_save_in_error_path_never_leaves_job_running(monkeypatch, tmp_path):
+    env = Env(monkeypatch, tmp_path, max_seconds=0)
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(env.service, "mark_connected", boom)
+    env.connect()
+    job = env.wait_done()
+    assert job["status"] in ("failed", "stopped")
+    assert env.sessions[0].closed
+
+
+def test_wrong_password_response_keeps_no_exception_context(monkeypatch, tmp_path):
+    from fastapi import HTTPException
+
+    env = Env(monkeypatch, tmp_path, routes={("GET", PORTAL_BASE + "index.aspx"): (401, "denied")})
+    captured = {}
+    original = main_module.connect_guc
+
+    def spy(*args, **kwargs):
+        try:
+            return original(*args, **kwargs)
+        except HTTPException as error:
+            captured["error"] = error
+            raise
+
+    monkeypatch.setattr(main_module, "connect_guc", spy)
+    request = main_module.GucConnectRequest(guc_email="test.student@student.guc.edu.eg", password=PASSWORD)
+    with pytest.raises(HTTPException):
+        spy(request, current_user=main_module.UserPublic(**TEST_USER.model_dump()))
+    assert captured["error"].__suppress_context__ is True

@@ -171,7 +171,10 @@ export default function InboxPanel({ request, onClose }) {
         setNotice("An email import is already running; CMS and portal data are being collected.");
       }
     } catch {
-      setImportError("Couldn't reach GUC Friend. Nothing was sent; check your connection and try again.");
+      // A timeout doesn't mean nothing happened: the server may have signed
+      // in and started. Check instead of telling the student nothing was sent.
+      setImportError("Couldn't confirm whether your GUC connect started. Checking its status now.");
+      loadGuc();
     } finally {
       setGucPassword("");
       setBusy(false);

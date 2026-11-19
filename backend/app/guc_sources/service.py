@@ -72,12 +72,16 @@ class GucSourcesService:
     # ---- store ----------------------------------------------------------
 
     def _embed(self, texts: list[str]) -> list[bytes]:
+        # After each batch, pause for as long as the batch took (at least
+        # EMBED_PAUSE_SECONDS): a background connect then uses at most about
+        # half of the server's single CPU, and live answers keep the rest.
         out: list[bytes] = []
         for start in range(0, len(texts), EMBED_BATCH):
-            if start:
-                time.sleep(EMBED_PAUSE_SECONDS)
             batch = texts[start:start + EMBED_BATCH]
+            began = time.perf_counter()
             out.extend(np.asarray(v, dtype=np.float32).tobytes() for v in self._embedding_model.embed_documents(batch))
+            if start + EMBED_BATCH < len(texts):
+                time.sleep(max(EMBED_PAUSE_SECONDS, time.perf_counter() - began))
         return out
 
     def _invalidate(self, user_id: str) -> None:
@@ -149,7 +153,9 @@ class GucSourcesService:
     def _hit(row: dict, score: float) -> SourceHit:
         source = row["source"]
         if source == "website":
-            return SourceHit(score=score, source="website", text=row["text"], label=f"GUC website · {row['title']}",
+            read = (row.get("crawled_at") or "")[:10]
+            label = f"GUC website · {row['title']}" + (f" · read {read}" if read else "")
+            return SourceHit(score=score, source="website", text=row["text"], label=label,
                              citation={"type": "website", "document": row["title"], "url": row["url"], "page": None})
         if source == "cms_file":
             return SourceHit(

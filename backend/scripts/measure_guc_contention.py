@@ -4,7 +4,9 @@ Does a background "Connect GUC" slow down answers on the same machine?
 Times the local part of answering (retrieval, reranking, evidence, prompt
 building, verification; the model is a stand-in, so Groq's own time and
 quota are excluded) for 5 questions while idle, then again while a
-background thread embeds 100 CMS files exactly as a connect does.
+background thread does what a connect does for 100 CMS files: extract the
+text of a 30-slide PowerPoint and a 30-page Word file, then embed it.
+The process is pinned to ONE CPU core (the server has one vCPU).
 Throwaway database. Run from backend/:  python scripts/measure_guc_contention.py
 """
 
@@ -40,18 +42,55 @@ def answer_times():
     return times
 
 
+def sample_files():
+    from io import BytesIO
+
+    import docx
+    from pptx import Presentation
+    from pptx.util import Inches
+
+    deck = Presentation()
+    for slide_number in range(30):
+        slide = deck.slides.add_slide(deck.slide_layouts[5])
+        box = slide.shapes.add_textbox(Inches(1), Inches(1), Inches(8), Inches(4))
+        box.text_frame.text = f"Slide {slide_number}: relational algebra, SQL joins and normalization. " * 6
+    pptx_buffer = BytesIO()
+    deck.save(pptx_buffer)
+    document = docx.Document()
+    for paragraph in range(30 * 8):
+        document.add_paragraph(f"Paragraph {paragraph} about functional dependencies and BCNF decomposition. " * 3)
+    docx_buffer = BytesIO()
+    document.save(docx_buffer)
+    return [(pptx_buffer.getvalue(), "lecture.pptx"), (docx_buffer.getvalue(), "notes.docx")]
+
+
 def background_connect(stop: threading.Event):
+    from app.guc_sources.extract import extract_text
+
+    files = sample_files()
     service = GucSourcesService(orchestrator.retriever.embedding_model, database=GucSourcesDatabase(TMP / "guc.db"))
     course = CmsCourseRef(course_id=1, season_id=70, code="CSEN 501", name="Data Base I")
     for number in range(100):
         if stop.is_set():
             return
-        ref = CmsFileRef(path=f"/Uploads/70/1/{number}.pdf", title=f"Lecture {number}",
+        data, name = files[number % 2]
+        ref = CmsFileRef(path=f"/Uploads/70/1/{number}-{name}", title=f"Lecture {number}",
                          type_label="Lecture slides", week="2026-11-7")
-        service.save_cms_file(course, ref, f"Lecture {number} on relational databases and SQL. " * 120)
+        service.save_cms_file(course, ref, extract_text(data, name))
+
+
+def pin_to_one_core():
+    if sys.platform == "win32":
+        import ctypes
+
+        kernel32 = ctypes.windll.kernel32
+        kernel32.SetProcessAffinityMask(kernel32.GetCurrentProcess(), 1)
+    elif hasattr(os, "sched_setaffinity"):
+        os.sched_setaffinity(0, {0})
 
 
 def main():
+    pin_to_one_core()
     orchestrator.llm = CaptureLLM()
     answer_times()  # warm up
     idle = answer_times()

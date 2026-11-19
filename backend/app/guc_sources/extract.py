@@ -16,10 +16,11 @@ MAX_FILE_BYTES = 15 * 1024 * 1024
 
 SUPPORTED_EXTENSIONS = {".pdf", ".docx", ".pptx"}
 
-# A credential label followed by ":" or "=", then the value to the end of
-# the line. "Passwords must be hashed" has no ":"/"=" and is left alone.
+# A credential label followed by ":", "=" or a table-cell "|" (DOCX/PPTX
+# tables are extracted as "Password | value"), then the value to the end of
+# the line. "Passwords must be hashed" has none of those and is left alone.
 _CREDENTIAL_RE = re.compile(
-    r"(?im)\b(password|passwd|passcode|pwd|pass|pin)(\s*[:=]\s*)(\S[^\r\n]*)"
+    r"(?im)\b(password|passwd|passcode|pwd|pass|pin)(\s*[:=|]\s*)(\S[^\r\n]*)"
 )
 
 

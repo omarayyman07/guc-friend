@@ -88,7 +88,7 @@ def test_delete_unlinked_files(db):
     db.store_file(file_meta("/Uploads/1.pdf"), [("one", VEC)])
     db.store_file(file_meta("/Uploads/2.pdf"), [("two", VEC)])
     db.link_user_files("a", ["/Uploads/2.pdf"])
-    assert db.delete_unlinked_files() == 1
+    assert db.delete_unlinked_files(min_age_seconds=0) == 1
     assert db.known_file_paths() == {"/Uploads/2.pdf"}
 
 
@@ -119,3 +119,12 @@ def test_linked_paths(db):
     db.link_user_files("a", ["/Uploads/1.pdf", "/Uploads/2.pdf"])
     db.link_user_files("b", ["/Uploads/3.pdf"])
     assert sorted(db.linked_paths("a")) == ["/Uploads/1.pdf", "/Uploads/2.pdf"]
+
+
+def test_delete_unlinked_files_spares_files_a_running_connect_just_stored(db):
+    db.store_file(file_meta("/Uploads/new.pdf"), [("fresh", VEC)])
+    assert db.delete_unlinked_files(min_age_seconds=1800) == 0
+    with db._connect() as connection:
+        connection.execute("UPDATE guc_cms_files SET stored_at = '2020-01-01T00:00:00+00:00'")
+        connection.commit()
+    assert db.delete_unlinked_files(min_age_seconds=1800) == 1
