@@ -9,6 +9,7 @@ Usage (run from backend/):
     python manage.py rebuild             # re-ingest data/raw/ + knowledge/
     python manage.py check               # read-only: report orphaned/stale vector-store entries
     python manage.py metrics [--hours N] # read-only: operational usage summary
+    python manage.py crawl-site [--out PATH] [--dry-run]  # build site_index.db from www.guc.edu.eg
 """
 
 import argparse
@@ -180,6 +181,33 @@ def cmd_metrics(args):
     return 0
 
 
+def cmd_crawl_site(args):
+    """
+    Read the public GUC website's student-facing sections into
+    site_index.db (shipped with each release; the server only reads it).
+    Run on the developer's PC -- the site is slow from the server.
+    """
+
+    from app.config import SITE_INDEX_PATH
+    from app.guc_sources.site_crawler import SITEMAP_URL, _default_fetch, crawl_site, select_urls
+
+    urls = select_urls(_default_fetch(SITEMAP_URL))
+    print(f"Selected {len(urls)} pages from the sitemap.")
+
+    if args.dry_run:
+        for url in urls:
+            print(" ", url)
+        return 0
+
+    from app.ingestion.embeddings import EmbeddingModel
+
+    start = time.monotonic()
+    result = crawl_site(Path(args.out) if args.out else SITE_INDEX_PATH, EmbeddingModel())
+    print(json.dumps(result, indent=2))
+    print(f"Duration: {time.monotonic() - start:.1f}s")
+    return 0
+
+
 def cmd_rebuild(_args):
 
     ingester = KnowledgeBaseIngester()
@@ -234,6 +262,13 @@ def main():
     )
     metrics_parser.add_argument("--hours", type=int, default=24, help="Look-back window in hours (default 24).")
     metrics_parser.set_defaults(func=cmd_metrics)
+
+    crawl_parser = subparsers.add_parser(
+        "crawl-site", help="Build site_index.db from the public GUC website (run on the developer's PC)."
+    )
+    crawl_parser.add_argument("--out", default=None, help="Output path (default: SITE_INDEX_PATH).")
+    crawl_parser.add_argument("--dry-run", action="store_true", help="Only list the pages that would be read.")
+    crawl_parser.set_defaults(func=cmd_crawl_site)
 
     args = parser.parse_args()
 

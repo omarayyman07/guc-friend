@@ -188,3 +188,26 @@ def test_status_and_delete_all(make_service):
     service.delete_all("a")
     assert service.status("a")["portal_items"] == 0
     assert service.search("a", "When is quiz 7 in theory of computation?") == ([], [])
+
+
+TRANSPORT_PAGE = (
+    "GUC website: German University in Cairo - Transportation\nGerman University in Cairo offers a unique service "
+    "through its transportation fleet that covers greater Cairo and its suburbs. Believing in integrating high quality "
+    "services whether on the administrative level or on the academic level, GUC equipped its fleet with internet "
+    "service to enjoy commuting across Cairo. Over than, 128 buses of different sizes and capacities tour greater "
+    "Cairo 4 times a day to ensure safety and quality service to the GUCians.\nCall 19482 to know more about routes "
+    "and meeting points in Greater Cairo"
+)
+
+
+def test_long_website_page_found_with_site_threshold(tmp_path, make_service, embedding_model):
+    # Real page text scores ~0.59 for "Is there a bus service?" -- below the CMS/portal floor (0.70),
+    # above the website floor (0.58).
+    site = tmp_path / "site.db"
+    write_site(site, embedding_model, [
+        ("https://www.guc.edu.eg/en/facilities_services/transportation.aspx", "Transportation", TRANSPORT_PAGE),
+    ])
+    service = make_service(site_path=site)
+    hits, _ = service.search(None, "Is there a bus service?")
+    assert hits and hits[0].citation["type"] == "website"
+    assert service.search(None, "What is the capital of France?")[0] == []

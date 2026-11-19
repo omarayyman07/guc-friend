@@ -20,7 +20,7 @@ from datetime import datetime, timedelta, timezone
 
 import numpy as np
 
-from ..config import GUC_MIN_RELEVANCE, GUC_STALE_DAYS, GUC_TOP_K, SITE_INDEX_PATH
+from ..config import GUC_MIN_RELEVANCE, GUC_SITE_MIN_RELEVANCE, GUC_STALE_DAYS, GUC_TOP_K, SITE_INDEX_PATH
 from ..mail.service import STRONG_MATCH, _chunk_text, _content_terms, _course_codes, _shares_term
 from ..observability.logging import get_logger
 from ..personal_evidence import SourceHit
@@ -198,13 +198,14 @@ class GucSourcesService:
 
             hits: list[SourceHit] = []
             per_kind: dict[str, int] = {}
-            for rows, matrix in ((user_rows, user_matrix), (site_rows, site_matrix)):
+            for rows, matrix, floor in ((user_rows, user_matrix, GUC_MIN_RELEVANCE),
+                                        (site_rows, site_matrix, GUC_SITE_MIN_RELEVANCE)):
                 if not rows:
                     continue
                 scores = matrix @ vector
                 for index in np.argsort(-scores):
                     score = float(scores[index])
-                    if score < GUC_MIN_RELEVANCE:
+                    if score < floor:
                         break
                     row = rows[index]
                     hit_kind = "cms" if row["source"].startswith("cms") else row["source"]

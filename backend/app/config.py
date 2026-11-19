@@ -357,6 +357,12 @@ RATE_LIMIT_MAIL_IMPORT_PER_MINUTE = int(os.getenv("RATE_LIMIT_MAIL_IMPORT_PER_MI
 # library hours...). 0.70 sits between; mail's keyword and course-code rules
 # still apply on top.
 GUC_MIN_RELEVANCE = float(os.getenv("GUC_MIN_RELEVANCE", "0.70"))
+# Public-website pages are long prose, so genuinely relevant ones score
+# lower (measured 2026-11-19 against the crawled site: "Is there a bus
+# service?" -> Transportation 0.594, health clinic 0.70, calendar 0.786);
+# unrelated questions topped out at 0.538-0.686 and are mostly removed by
+# the shared-keyword rule. 0.58 keeps the real ones.
+GUC_SITE_MIN_RELEVANCE = float(os.getenv("GUC_SITE_MIN_RELEVANCE", "0.58"))
 GUC_TOP_K = int(os.getenv("GUC_TOP_K", "4"))
 GUC_STALE_DAYS = int(os.getenv("GUC_STALE_DAYS", "3"))
 SITE_INDEX_PATH = Path(os.getenv("SITE_INDEX_PATH") or BASE_DIR / "site_index.db")
