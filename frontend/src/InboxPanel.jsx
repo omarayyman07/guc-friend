@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 
-// "GUC inbox" panel. Two ways to get GUC email into GUC Friend:
-// 1. Import with your GUC sign-in: the student types their GUC email and
-//    password here; an import helper (a relay inside Egypt, since GUC mail
-//    doesn't answer GUC Friend's host) signs in once, imports the last few
-//    months, and the password is never saved anywhere.
+// "GUC inbox" panel.
+// 1. Connect GUC: the student types their GUC email and password once.
+//    GUC Friend's server signs in to the student portal (one attempt),
+//    collects portal + CMS data, and -- if the import helper (a relay in
+//    Egypt, since GUC mail doesn't answer our host) is online -- imports
+//    email too. The password is never saved anywhere.
 // 2. The personal sync agent (mail_agent/) on the student's own computer,
 //    with an agent token, for automatic syncing.
 // Plus: what's synced, and "delete all my email data".
@@ -26,6 +27,32 @@ function describeImport(job) {
     return `Done: imported ${job.imported} new emails${already}. You can ask GUC Friend about them now.`;
   }
   return job.error_message || "The import didn't finish. Try again.";
+}
+
+const STALE_DAYS = 3;
+
+function gucActive(job) {
+  return Boolean(job) && job.status === "running";
+}
+
+function describeGuc(job, emailJob) {
+  if (!job) return "";
+  const portal = job.stage === "portal" && job.status === "running" ? "collecting" : "done";
+  const cms = job.courses_total ? `${job.courses_done} of ${job.courses_total} courses` : "starting";
+  const email = importActive(emailJob) ? " · Email: importing" : "";
+  if (job.status === "failed") {
+    return job.error === "signed_out"
+      ? "GUC signed you out partway through. Connect again to finish."
+      : "The connect didn't finish. Connect again to continue where it stopped.";
+  }
+  if (job.status === "stopped") return "The connect stopped before finishing. Connect again to continue where it stopped.";
+  return `Portal: ${portal} · CMS: ${cms}${email}`;
+}
+
+function isStale(value) {
+  if (!value) return false;
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && Date.now() - date.getTime() > STALE_DAYS * 24 * 3600 * 1000;
 }
 
 async function readErrorMessage(response, fallback) {
@@ -56,7 +83,9 @@ export default function InboxPanel({ request, onClose }) {
   const [months, setMonths] = useState("3");
   const [importJob, setImportJob] = useState(null);
   const [importError, setImportError] = useState("");
+  const [gucStatus, setGucStatus] = useState(null);
   const pollRef = useRef(null);
+  const gucPollRef = useRef(null);
 
   async function loadStatus() {
     try {
@@ -71,10 +100,30 @@ export default function InboxPanel({ request, onClose }) {
     }
   }
 
+  async function loadGuc() {
+    try {
+      const response = await request("/guc/status");
+      if (!response.ok) throw new Error(String(response.status));
+      setGucStatus(await response.json());
+    } catch {
+      setGucStatus((current) => current || { available: false });
+    }
+  }
+
   useEffect(() => {
     loadStatus();
+    loadGuc();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // While a connect runs, check on it every couple of seconds. These checks
+  // are also what keep the server awake, hence "keep this open".
+  useEffect(() => {
+    if (!gucActive(gucStatus?.job)) return undefined;
+    gucPollRef.current = setTimeout(loadGuc, IMPORT_POLL_MS);
+    return () => clearTimeout(gucPollRef.current);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [gucStatus]);
 
   // While an import is queued or running, check on it every couple of seconds.
   useEffect(() => {
@@ -95,25 +144,32 @@ export default function InboxPanel({ request, onClose }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [importJob]);
 
-  async function startImport(event) {
+  async function startConnect(event) {
     event.preventDefault();
-    if (busy || importActive(importJob)) return;
+    if (busy || gucActive(gucStatus?.job)) return;
     setBusy(true);
     setImportError("");
     setNotice("");
     try {
-      const response = await request("/mail/import", {
+      const response = await request("/guc/connect", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ guc_email: gucEmail.trim(), password: gucPassword, months: Number(months) }),
       });
       if (!response.ok) {
         setImportError(
-          await readErrorMessage(response, "Couldn't start the import. Nothing was sent; please try again.")
+          await readErrorMessage(response, "Couldn't connect to GUC. Nothing was collected; please try again.")
         );
         return;
       }
-      setImportJob(await response.json());
+      const body = await response.json();
+      setGucStatus((current) => ({ ...(current || {}), job: body.guc_job }));
+      if (body.email?.job) setImportJob(body.email.job);
+      if (body.email?.status === "unavailable") {
+        setNotice("Your email couldn't be imported right now; CMS and portal data are being collected.");
+      } else if (body.email?.status === "busy") {
+        setNotice("An email import is already running; CMS and portal data are being collected.");
+      }
     } catch {
       setImportError("Couldn't reach GUC Friend. Nothing was sent; check your connection and try again.");
     } finally {
@@ -172,10 +228,11 @@ export default function InboxPanel({ request, onClose }) {
       setConfirmingDelete(false);
       setNewToken("");
       setNotice(
-        `Deleted ${body.deleted_messages} emails and revoked the agent token. Nothing from your inbox is left in GUC Friend.`
+        `Deleted ${body.deleted_messages} emails, your CMS and portal data, and revoked the agent token. Nothing from your GUC accounts is left in GUC Friend.`
       );
       await loadStatus();
-    }, "Couldn't delete your email data. Nothing was deleted; please try again.");
+      await loadGuc();
+    }, "Couldn't delete your GUC data. Nothing was deleted; please try again.");
   }
 
   async function copyToken() {
@@ -226,14 +283,15 @@ export default function InboxPanel({ request, onClose }) {
               </div>
             </div>
 
-            {status.import_available && (
-              <form className="inbox-import" onSubmit={startImport}>
-                <h3>Import with your GUC sign-in</h3>
+            {gucStatus?.available && (
+              <form className="inbox-import" onSubmit={startConnect}>
+                <h3>Connect GUC</h3>
                 <p className="inbox-hint">
-                  GUC Friend signs in to your GUC mail once, reads your Inbox from the period you
-                  choose, and keeps only the email text, for you alone. Your password is used for
-                  this import only and is never saved. It also opens your other GUC services, so
-                  only enter it here if you trust this GUC Friend.
+                  GUC Friend signs in to the GUC student portal and CMS once, and brings in your
+                  notifications, schedule, grades, attendance, exam seats and course material, plus your
+                  email from the period you choose. Only you can see it. Your password is used for this
+                  connect only and is never saved. It also opens your other GUC services, so only enter
+                  it here if you trust this GUC Friend.
                 </p>
                 <label htmlFor="inbox-guc-email">GUC email</label>
                 <input
@@ -254,16 +312,22 @@ export default function InboxPanel({ request, onClose }) {
                   onChange={(e) => setGucPassword(e.target.value)}
                   required
                 />
-                <label htmlFor="inbox-import-months">How far back</label>
+                <label htmlFor="inbox-import-months">How far back (email)</label>
                 <select id="inbox-import-months" value={months} onChange={(e) => setMonths(e.target.value)}>
                   <option value="1">Last month</option>
                   <option value="3">Last 3 months</option>
                   <option value="6">Last 6 months</option>
                 </select>
-                {!status.import_helper_online && !importActive(importJob) && (
+                {!gucStatus.email_helper_online && (
                   <p className="inbox-hint">
-                    The import helper is offline right now, so importing won't work until it's
-                    back. Your password isn't sent while it's offline.
+                    The email import helper is offline right now, so a connect brings in CMS and portal
+                    data only. Your password isn't sent to it while it's offline.
+                  </p>
+                )}
+                {gucStatus.last_connect_at && (
+                  <p className="inbox-hint">
+                    Last connected: {formatWhen(gucStatus.last_connect_at)}.
+                    {isStale(gucStatus.last_connect_at) && " Reconnect to refresh your CMS and portal data."}
                   </p>
                 )}
                 {importError && (
@@ -271,8 +335,17 @@ export default function InboxPanel({ request, onClose }) {
                     {importError}
                   </p>
                 )}
+                {gucStatus.job && (
+                  <p
+                    className={["failed", "stopped"].includes(gucStatus.job.status) ? "inbox-error" : "inbox-notice"}
+                    role="status"
+                  >
+                    {describeGuc(gucStatus.job, importJob)}
+                  </p>
+                )}
+                {gucActive(gucStatus.job) && <p className="inbox-hint">Keep this open until it finishes.</p>}
                 {importJob && (
-                  <p className={importJob.status === "failed" ? "inbox-error" : "inbox-notice"} role="status">
+                  <p className={importJob.status === "failed" ? "inbox-error" : "inbox-notice"}>
                     {describeImport(importJob)}
                   </p>
                 )}
@@ -280,9 +353,9 @@ export default function InboxPanel({ request, onClose }) {
                   <button
                     type="submit"
                     className="new-chat-button"
-                    disabled={busy || importActive(importJob) || !gucEmail.trim() || !gucPassword}
+                    disabled={busy || gucActive(gucStatus.job) || !gucEmail.trim() || !gucPassword}
                   >
-                    {importActive(importJob) ? "Importing…" : importJob ? "Import again" : "Import my email"}
+                    {gucActive(gucStatus.job) ? "Connecting…" : "Connect GUC"}
                   </button>
                 </div>
               </form>
@@ -341,12 +414,13 @@ export default function InboxPanel({ request, onClose }) {
               {confirmingDelete ? (
                 <>
                   <p>
-                    Delete all {count} emails from GUC Friend? This also revokes the agent token.
-                    It can't be undone. Your actual GUC mailbox is not touched.
+                    Delete all your GUC data from GUC Friend: {count} emails plus your CMS and portal
+                    data? This also revokes the agent token. It can't be undone. Your actual GUC
+                    accounts are not touched.
                   </p>
                   <div className="inbox-actions">
                     <button className="inbox-delete-button" onClick={deleteAll} disabled={busy}>
-                      Delete {count} emails
+                      Delete everything
                     </button>
                     <button className="clear-button" onClick={() => setConfirmingDelete(false)} disabled={busy}>
                       Cancel
@@ -355,7 +429,7 @@ export default function InboxPanel({ request, onClose }) {
                 </>
               ) : (
                 <button className="clear-button" onClick={() => setConfirmingDelete(true)} disabled={busy}>
-                  Delete all my email data
+                  Delete all my GUC data
                 </button>
               )}
             </div>

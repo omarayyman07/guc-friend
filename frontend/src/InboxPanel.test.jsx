@@ -55,12 +55,12 @@ describe("InboxPanel", () => {
     render(<InboxPanel request={request} onClose={() => {}} />);
 
     expect(await screen.findByText(/42 emails synced/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Delete all my email data" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete all my GUC data" }));
 
     expect(request).not.toHaveBeenCalledWith("/mail", expect.objectContaining({ method: "DELETE" }));
-    expect(screen.getByText(/Delete all 42 emails from GUC Friend/)).toBeInTheDocument();
+    expect(screen.getByText(/Delete all your GUC data from GUC Friend: 42 emails/)).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Delete 42 emails" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
 
     await waitFor(() =>
       expect(request).toHaveBeenCalledWith("/mail", expect.objectContaining({ method: "DELETE" }))
@@ -74,11 +74,11 @@ describe("InboxPanel", () => {
     });
 
     render(<InboxPanel request={request} onClose={() => {}} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Delete all my email data" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Delete all my GUC data" }));
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
-    expect(screen.queryByText(/Delete all 3 emails/)).not.toBeInTheDocument();
-    expect(request).toHaveBeenCalledTimes(1);
+    expect(screen.queryByText(/Delete all your GUC data/)).not.toBeInTheDocument();
+    expect(request).not.toHaveBeenCalledWith("/mail", expect.objectContaining({ method: "DELETE" }));
   });
 
   it("revokes the agent token", async () => {
@@ -117,8 +117,11 @@ describe("InboxPanel", () => {
 
     expect(onClose).toHaveBeenCalled();
   });
-  describe("import with GUC sign-in", () => {
-    const WITH_IMPORT = { ...NOT_CONNECTED, import_available: true, import_helper_online: true, import_job: null };
+  describe("Connect GUC", () => {
+    const GUC_READY = {
+      available: true, last_connect_at: null, last_status: null, portal_items: 0, cms_files: 0, job: null,
+      email_import_available: true, email_helper_online: true,
+    };
 
     function fillForm() {
       fireEvent.change(screen.getByLabelText("GUC email"), { target: { value: "me@student.guc.edu.eg" } });
@@ -126,80 +129,103 @@ describe("InboxPanel", () => {
     }
 
     it("is hidden when the server doesn't offer it", async () => {
-      const request = fakeRequest({ "GET /mail/status": () => json(NOT_CONNECTED) });
+      const request = fakeRequest({
+        "GET /mail/status": () => json(NOT_CONNECTED),
+        "GET /guc/status": () => json({ available: false }),
+      });
       render(<InboxPanel request={request} onClose={() => {}} />);
       await screen.findByRole("button", { name: "Create agent token" });
       expect(screen.queryByLabelText("GUC password")).not.toBeInTheDocument();
     });
 
-    it("sends the sign-in once, clears the password, and follows the import until done", async () => {
-      let polls = 0;
-      let job = null;
+    it("shows Connect GUC when available even if the email helper is offline", async () => {
       const request = fakeRequest({
-        "GET /mail/status": () => json({ ...WITH_IMPORT, import_job: job }),
-        "POST /mail/import": () => {
-          job = { id: "j1", status: "queued", months: 3, imported: 0, already_imported: 0, error: null };
-          return json(job, 202);
-        },
-        "GET /mail/import": () => {
-          polls += 1;
-          job = { id: "j1", status: "done", months: 3, imported: 12, already_imported: 0, error: null };
-          return json({ job });
-        },
+        "GET /mail/status": () => json(NOT_CONNECTED),
+        "GET /guc/status": () => json({ ...GUC_READY, email_helper_online: false }),
       });
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      expect(await screen.findByRole("heading", { name: "Connect GUC" })).toBeInTheDocument();
+      expect(screen.getByLabelText("GUC password")).toBeInTheDocument();
+      expect(screen.getByText(/email import helper is offline/)).toBeInTheDocument();
+    });
 
+    it("posts guc_email, password and months to /guc/connect and clears the password", async () => {
+      const request = fakeRequest({
+        "GET /mail/status": () => json(NOT_CONNECTED),
+        "GET /guc/status": () => json(GUC_READY),
+        "POST /guc/connect": () =>
+          json({ guc_job: { status: "running", stage: "portal", courses_done: 0, courses_total: 0, files_done: 0 },
+                 email: { status: "queued", job: null } }, 202),
+      });
       render(<InboxPanel request={request} onClose={() => {}} />);
       await screen.findByLabelText("GUC password");
       fillForm();
-      fireEvent.click(screen.getByRole("button", { name: "Import my email" }));
+      fireEvent.click(screen.getByRole("button", { name: "Connect GUC" }));
 
-      expect(await screen.findByText(/Waiting for the import helper/)).toBeInTheDocument();
-      const [, options] = request.mock.calls.find(([path, opts]) => path === "/mail/import" && opts?.method === "POST");
+      await waitFor(() =>
+        expect(request).toHaveBeenCalledWith("/guc/connect", expect.objectContaining({ method: "POST" }))
+      );
+      const [, options] = request.mock.calls.find(([path]) => path === "/guc/connect");
       expect(JSON.parse(options.body)).toEqual({ guc_email: "me@student.guc.edu.eg", password: "my-guc-pw", months: 3 });
-      expect(screen.getByLabelText("GUC password")).toHaveValue("");
-
-      expect(await screen.findByText(/imported 12 new emails/, {}, { timeout: 4000 })).toBeInTheDocument();
-      expect(polls).toBeGreaterThan(0);
-      expect(screen.getByRole("button", { name: "Import again" })).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByLabelText("GUC password")).toHaveValue(""));
     });
 
-    it("shows the server's reason when the import can't start", async () => {
+    it("shows the server's wrong-password message", async () => {
       const request = fakeRequest({
-        "GET /mail/status": () => json(WITH_IMPORT),
-        "POST /mail/import": () =>
-          json({ error: { code: "http_503", message: "The import helper is offline right now, so nothing was sent." } }, 503),
+        "GET /mail/status": () => json(NOT_CONNECTED),
+        "GET /guc/status": () => json(GUC_READY),
+        "POST /guc/connect": () =>
+          json({ error: { code: "http_400", message: "GUC rejected that email or password. GUC Friend uses the name before @ as your GUC username." } }, 400),
       });
-
       render(<InboxPanel request={request} onClose={() => {}} />);
       await screen.findByLabelText("GUC password");
       fillForm();
-      fireEvent.click(screen.getByRole("button", { name: "Import my email" }));
-
-      expect(await screen.findByRole("alert")).toHaveTextContent(/helper is offline/);
+      fireEvent.click(screen.getByRole("button", { name: "Connect GUC" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent(/name before @/);
       expect(screen.getByLabelText("GUC password")).toHaveValue("");
     });
 
-    it("warns before sending anything when the helper is offline", async () => {
+    it("polls status and shows per-source progress and the keep-open line", async () => {
+      let polls = 0;
+      const running = { status: "running", stage: "cms", courses_done: 3, courses_total: 7, files_done: 40 };
       const request = fakeRequest({
-        "GET /mail/status": () => json({ ...WITH_IMPORT, import_helper_online: false }),
+        "GET /mail/status": () => json(NOT_CONNECTED),
+        "GET /guc/status": () => {
+          polls += 1;
+          return json({ ...GUC_READY, job: polls < 3 ? running : { ...running, status: "done", stage: "finished", courses_done: 7 } });
+        },
       });
       render(<InboxPanel request={request} onClose={() => {}} />);
-      expect(await screen.findByText(/import helper is offline right now/)).toBeInTheDocument();
+      expect(await screen.findByText(/Portal: done · CMS: 3 of 7 courses/)).toBeInTheDocument();
+      expect(screen.getByText("Keep this open until it finishes.")).toBeInTheDocument();
+      expect(await screen.findByText(/CMS: 7 of 7 courses/, {}, { timeout: 6000 })).toBeInTheDocument();
+      expect(polls).toBeGreaterThan(1);
     });
 
-    it("shows a wrong-password failure from the import", async () => {
+    it("shows a reconnect hint when the last connect is older than 3 days", async () => {
+      const old = new Date(Date.now() - 4 * 24 * 3600 * 1000).toISOString();
+      const request = fakeRequest({
+        "GET /mail/status": () => json(NOT_CONNECTED),
+        "GET /guc/status": () => json({ ...GUC_READY, last_connect_at: old, last_status: "done", portal_items: 50 }),
+      });
+      render(<InboxPanel request={request} onClose={() => {}} />);
+      expect(await screen.findByText(/Reconnect to refresh/)).toBeInTheDocument();
+    });
+
+    it("shows a wrong-password failure from the email import", async () => {
       const request = fakeRequest({
         "GET /mail/status": () =>
           json({
-            ...WITH_IMPORT,
+            ...NOT_CONNECTED,
             import_job: {
               id: "j1", status: "failed", months: 3, imported: 0, already_imported: 0,
               error: "wrong_password", error_message: "GUC rejected that email or password. Nothing was imported.",
             },
           }),
+        "GET /guc/status": () => json(GUC_READY),
       });
       render(<InboxPanel request={request} onClose={() => {}} />);
-      expect(await screen.findByText(/GUC rejected that email or password/)).toBeInTheDocument();
+      expect(await screen.findByText(/Nothing was imported/)).toBeInTheDocument();
     });
   });
 });
