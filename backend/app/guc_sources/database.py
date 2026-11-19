@@ -149,6 +149,10 @@ class GucSourcesDatabase:
             )
             connection.commit()
 
+    def linked_paths(self, user_id: str) -> list[str]:
+        with self._connect() as connection:
+            return [row["path"] for row in connection.execute("SELECT path FROM guc_user_files WHERE user_id = ?", (user_id,))]
+
     def get_user_file_chunks(self, user_id: str) -> list[sqlite3.Row]:
         with self._connect() as connection:
             return connection.execute(

@@ -33,6 +33,9 @@ from .config import (
 from .core.analytics import AnalyticsDatabase
 from .core.rate_limit import rate_limit
 from .core.request_context import RequestIDMiddleware, register_error_handlers
+from .guc_sources.client import GucAuthError, GucSession, GucUnreachable, username_from_email
+from .guc_sources.jobs import ConnectBusy, ConnectJobs
+from .guc_sources.service import GucSourcesService
 from .llm.provider import LLMProvider
 from .mail.dependencies import get_ingest_user, set_mail_service
 from .mail.models import IngestBatch
@@ -101,13 +104,17 @@ class Source(BaseModel):
     type: str | None = None
     sender: str | None = None
     received_at: str | None = None
+    # GUC sources (CMS / portal / public website): course code, CMS week, page URL.
+    course: str | None = None
+    week: str | None = None
+    url: str | None = None
 
     @model_serializer(mode="wrap")
     def _omit_absent_email_fields(self, handler):
         # Document sources keep their exact pre-existing shape (no null
         # email keys), so /ask still matches what the chat stores.
         data = handler(self)
-        for key in ("type", "sender", "received_at"):
+        for key in ("type", "sender", "received_at", "course", "week", "url"):
             if data.get(key) is None:
                 data.pop(key, None)
         return data
@@ -183,6 +190,11 @@ memory_service = MemoryService(
 mail_service = MailService(embedding_model=retriever.embedding_model)
 set_mail_service(mail_service)
 import_relay = ImportRelay(token_sha256=MAIL_RELAY_TOKEN_SHA256)
+
+# CMS + student portal (collected on "Connect GUC") and the shipped public
+# website index. Reuses the loaded embedding model; holds no GUC credential.
+guc_service = GucSourcesService(embedding_model=retriever.embedding_model)
+connect_jobs = ConnectJobs(guc_service)
 
 orchestrator = Orchestrator(
     chat_service=chat_service,
@@ -754,6 +766,7 @@ def delete_all_mail(
 
     mail_service.database.revoke_tokens(current_user.id)
     import_relay.cancel_for_user(current_user.id)
+    guc_service.delete_all(current_user.id)
 
     return mail_service.delete_all(current_user.id)
 
@@ -841,6 +854,97 @@ def get_mail_import(
 ):
 
     return {"job": import_relay.latest_for_user(current_user.id)}
+
+
+# ---- Connect GUC: CMS + student portal (+ email via the relay) ---------
+# The server signs in to the portal ONCE (no retry, so a wrong password
+# can't lock the account); only if that works does it collect CMS and
+# hand the password to the email relay. The password lives only in the
+# GucSession of the background job and is wiped when the job ends.
+
+
+class GucConnectRequest(BaseModel):
+    guc_email: str = Field(min_length=3, max_length=320)
+    password: SecretStr = Field(min_length=1, max_length=256)
+    months: int = Field(default=3, ge=1, le=6)
+
+
+@app.post("/guc/connect", status_code=202)
+def connect_guc(
+    request: GucConnectRequest,
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("mail_import")),
+):
+
+    _require_mail_allowed(current_user)
+
+    guc_email = request.guc_email.strip().lower()
+
+    if "@" not in guc_email:
+        raise HTTPException(status_code=400, detail="Enter your full GUC email address.")
+
+    password = request.password.get_secret_value()
+    session = GucSession(username_from_email(guc_email), password)
+
+    try:
+        session.verify_portal()
+    except GucAuthError:
+        session.close()
+        raise HTTPException(
+            status_code=400,
+            detail="GUC rejected that email or password. GUC Friend uses the name before @ as your GUC username.",
+        )
+    except GucUnreachable:
+        session.close()
+        raise HTTPException(status_code=503, detail="GUC's portal didn't answer. Nothing was collected; try again later.")
+
+    try:
+        guc_job = connect_jobs.start(current_user.id, session)
+    except ConnectBusy:
+        session.close()
+        raise HTTPException(status_code=409, detail="A GUC connect is already running for your account.")
+
+    email = {"status": "unavailable", "job": None}
+
+    if import_relay.configured and import_relay.online():
+        try:
+            job = import_relay.submit(current_user.id, guc_email, guc_email, password, request.months)
+            email = {"status": "queued", "job": job.public()}
+        except ImportBusy:
+            email = {"status": "busy", "job": None}
+        except QueueFull:
+            email = {"status": "unavailable", "job": None}
+
+    logger.info("guc_connect_started", extra={"email_status": email["status"]})
+
+    return {"guc_job": guc_job, "email": email}
+
+
+@app.get("/guc/status")
+def guc_status(
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("api")),
+):
+
+    if not mail_service.is_allowed(current_user.email):
+        return {"available": False}
+
+    return {
+        "available": True,
+        **guc_service.status(current_user.id),
+        "job": connect_jobs.latest_for_user(current_user.id),
+        "email_import_available": import_relay.configured,
+        "email_helper_online": import_relay.online(),
+    }
+
+
+@app.delete("/guc")
+def delete_guc_data(
+    current_user: UserPublic = Depends(get_current_user),
+    _rate_limit=Depends(rate_limit("api")),
+):
+
+    return guc_service.delete_all(current_user.id)
 
 
 def _require_relay(request: Request) -> None:

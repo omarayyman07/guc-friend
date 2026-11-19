@@ -112,3 +112,10 @@ def test_counts(db):
     db.store_file(file_meta("/Uploads/1.pdf"), [("one", VEC)])
     db.link_user_files("a", ["/Uploads/1.pdf"])
     assert db.counts("a") == {"portal_items": 2, "cms_files": 1}
+
+
+def test_linked_paths(db):
+    db.store_file(file_meta("/Uploads/1.pdf"), [])
+    db.link_user_files("a", ["/Uploads/1.pdf", "/Uploads/2.pdf"])
+    db.link_user_files("b", ["/Uploads/3.pdf"])
+    assert sorted(db.linked_paths("a")) == ["/Uploads/1.pdf", "/Uploads/2.pdf"]

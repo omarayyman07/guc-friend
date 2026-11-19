@@ -31,8 +31,9 @@ class FakeResponse:
 class FakeHttp:
     """routes: {(method, url): (status, body) | callable(data) -> (status, body) | Exception}."""
 
-    def __init__(self, routes=None):
+    def __init__(self, routes=None, fallback=None):
         self.routes = dict(routes or {})
+        self.fallback = fallback
         self.requests: list[tuple[str, str]] = []
         self.auth = None
         self.closed = False
@@ -40,6 +41,8 @@ class FakeHttp:
     def request(self, method, url, data=None, timeout=None, stream=False, **_):
         self.requests.append((method, url))
         route = self.routes.get((method, url))
+        if route is None and self.fallback is not None:
+            route = self.fallback(method, url)
         if route is None:
             return FakeResponse(404, b"not found")
         if isinstance(route, Exception):
@@ -80,3 +83,22 @@ def cms_routes() -> dict:
 
 
 NETWORK_ERROR = requests.ConnectionError("boom")
+
+
+class FakeEmbedding:
+    """Deterministic 384-d vectors from text hashes: fast, for flow tests that don't judge search quality."""
+
+    @staticmethod
+    def _vector(text):
+        import hashlib
+
+        import numpy as np
+
+        seed = int(hashlib.sha256(text.encode("utf-8")).hexdigest()[:8], 16)
+        return np.random.default_rng(seed).standard_normal(384).astype("float32").tolist()
+
+    def embed_documents(self, texts):
+        return [self._vector(t) for t in texts]
+
+    def embed_query(self, query):
+        return self._vector(query)

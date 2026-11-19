@@ -140,3 +140,9 @@ def test_errors_never_contain_password():
             session.verify_portal()
         assert PASSWORD not in str(caught.value)
         assert PASSWORD not in repr(caught.value)
+
+
+def test_fetch_cms_file_failed_download_returns_none():
+    ref = CmsFileRef(path="/Uploads/70/126/1/l1.pdf", title="L1", type_label="Lecture slides", week="2026-9-5")
+    session, _ = make_session({("GET", CMS_BASE.rstrip("/") + ref.path): (500, "oops")})
+    assert fetch_cms_file(session, ref) is None

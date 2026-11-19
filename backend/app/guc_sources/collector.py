@@ -91,7 +91,8 @@ def collect_cms_course(session: GucSession, course: CmsCourseRef) -> CmsCoursePa
     return parse_cms_course_page(session.get(url))
 
 
-def fetch_cms_file(session: GucSession, file: CmsFileRef) -> str:
+def fetch_cms_file(session: GucSession, file: CmsFileRef) -> str | None:
+    """Text of a CMS file; "" for a permanent skip (type, size, no text); None if the download failed (retry later)."""
     if extension_of(file.path) not in SUPPORTED_EXTENSIONS:
         return ""
     try:
@@ -100,7 +101,7 @@ def fetch_cms_file(session: GucSession, file: CmsFileRef) -> str:
         raise
     except Exception:
         logger.warning("guc_cms_file_failed", extra={"reason": "download"})
-        return ""
+        return None
     if data is None:
         logger.info("guc_cms_file_skipped", extra={"reason": "too_large"})
         return ""
