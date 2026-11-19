@@ -203,6 +203,7 @@ orchestrator = Orchestrator(
     llm=llm,
     memory_service=memory_service,
     mail_service=mail_service,
+    guc_service=guc_service,
 )
 
 print("Initializing auth...")

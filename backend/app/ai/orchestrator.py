@@ -11,12 +11,14 @@ from .models import ContextResolution, Intent, IntentResult
 from .planning.planner import Planner
 from .tools.calculator import CalculatorTool
 from .tools.knowledge_search import KnowledgeSearchTool
+from .tools.guc_search import GucSearchTool
 from .tools.mail_search import MailSearchTool
 from .tools.memory_search import MemorySearchTool
 from .tools.models import ToolRequest
 from .tools.registry import ToolCallBudget, ToolRegistry
 from .verification.service import VerificationService
 from ..config import (
+    MAIL_CONTEXT_MAX_CHARS,
     MAX_HISTORY_MESSAGES,
     MIN_RETRIEVAL_CONFIDENCE_SCORE,
     RERANK_TOP_K,
@@ -25,7 +27,7 @@ from ..llm.provider import GUESS_MARKER
 from ..llm.streaming import stream_answer
 from ..memory import policy as memory_policy
 from ..mail.models import MailContext
-from ..mail.service import MAIL_BLOCK_HEADER
+from ..personal_evidence import PERSONAL_BLOCK_HEADER, merge_personal_evidence
 from ..memory.models import MemoryContext
 from ..observability.logging import get_logger
 
@@ -137,12 +139,12 @@ def _build_memory_guidance(memory_context: MemoryContext | None) -> str | None:
 
 
 def _build_mail_guidance(mail_context: MailContext | None) -> str | None:
-    """The user's own synced GUC email, in its own labelled data block -- never mixed into document evidence."""
+    """The user's own email/CMS/portal + the GUC website, in their own labelled data block -- never mixed into document evidence."""
 
     if not mail_context or not mail_context.context_text:
         return None
 
-    return f"{MAIL_BLOCK_HEADER}\n{mail_context.context_text}"
+    return f"{PERSONAL_BLOCK_HEADER}\n{mail_context.context_text}"
 
 
 def _join_blocks(*blocks: str | None) -> str | None:
@@ -230,13 +232,15 @@ class Orchestrator:
     wrappers that call process_message() / process_message_stream().
     """
 
-    def __init__(self, chat_service, retriever, reranker, llm, memory_service=None, mail_service=None):
+    def __init__(self, chat_service, retriever, reranker, llm, memory_service=None, mail_service=None,
+                 guc_service=None):
         self.chat_service = chat_service
         self.retriever = retriever
         self.reranker = reranker
         self.llm = llm
         self.memory_service = memory_service
         self.mail_service = mail_service
+        self.guc_service = guc_service
 
         self.tool_registry = ToolRegistry()
         self.tool_registry.register(KnowledgeSearchTool(retriever, reranker, RERANK_TOP_K))
@@ -247,6 +251,9 @@ class Orchestrator:
 
         if mail_service is not None:
             self.tool_registry.register(MailSearchTool(mail_service))
+
+        if guc_service is not None:
+            self.tool_registry.register(GucSearchTool(guc_service))
 
         self.knowledge_search = self.tool_registry.get("knowledge_search")
         self.calculator = self.tool_registry.get("calculator")
@@ -657,7 +664,7 @@ class Orchestrator:
 
         return tool_result.result
 
-    def _retrieve_mail(
+    def _retrieve_personal(
         self,
         user_id: str | None,
         question: str,
@@ -666,29 +673,51 @@ class Orchestrator:
         budget: ToolCallBudget | None = None,
     ) -> MailContext:
         """
-        The user's own synced GUC email relevant to the question. Same
-        placement as _retrieve_memories (knowledge/comparison branch
-        only), so shortcut pipelines never pay for it. Never raises: a
-        failed search just means no mail evidence.
+        The user's own evidence relevant to the question -- synced email,
+        CMS, student portal -- plus the public GUC website, merged under
+        ONE character budget (MAIL_CONTEXT_MAX_CHARS) so extra sources
+        never grow the prompt. The question is embedded once and the
+        vector shared by both searches. Same placement as
+        _retrieve_memories (knowledge/comparison branch only), so
+        shortcut pipelines never pay for it. Never raises: a failed
+        search just means no evidence from that source.
         """
 
-        if self.mail_service is None or self.tool_registry.get("mail_search") is None or not user_id:
+        has_mail = self.mail_service is not None and self.tool_registry.get("mail_search") is not None
+        has_guc = self.guc_service is not None and self.tool_registry.get("guc_search") is not None
+
+        if not user_id or not (has_mail or has_guc):
             return MailContext()
 
-        tool_result = self.tool_registry.execute(
-            ToolRequest(
-                tool_name="mail_search",
-                arguments={"user_id": user_id, "query": question},
-                request_id=request_id,
-                log_extra=log_extra,
-            ),
-            budget=budget,
-        )
+        try:
+            vector = list(self.retriever.embedding_model.embed_query(question))
+        except Exception:
+            vector = None
 
-        if not tool_result.success or tool_result.result is None:
-            return MailContext()
+        def run(tool_name):
+            tool_result = self.tool_registry.execute(
+                ToolRequest(
+                    tool_name=tool_name,
+                    arguments={"user_id": user_id, "query": question, "query_vector": vector},
+                    request_id=request_id,
+                    log_extra=log_extra,
+                ),
+                budget=budget,
+            )
+            return tool_result.result if tool_result.success else None
 
-        return tool_result.result
+        mail_hits = []
+        if has_mail:
+            mail = run("mail_search")
+            mail_hits = mail.hits if mail is not None else []
+
+        guc_hits, notes = [], []
+        if has_guc:
+            found = run("guc_search")
+            if found:
+                guc_hits, notes = found
+
+        return merge_personal_evidence([mail_hits, guc_hits], MAIL_CONTEXT_MAX_CHARS, notes)
 
     def _insufficient_evidence(self, context: dict) -> bool:
         """
@@ -873,7 +902,7 @@ class Orchestrator:
         memory_context = self._retrieve_memories(
             user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
         )
-        mail_context = self._retrieve_mail(
+        mail_context = self._retrieve_personal(
             user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
         )
 
@@ -1171,7 +1200,7 @@ class Orchestrator:
         memory_context = self._retrieve_memories(
             user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
         )
-        mail_context = self._retrieve_mail(
+        mail_context = self._retrieve_personal(
             user_id, resolution.resolved_question, log_extra, request_id=request_id, budget=budget
         )
 

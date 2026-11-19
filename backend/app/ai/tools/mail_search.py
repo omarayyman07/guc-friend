@@ -30,4 +30,6 @@ class MailSearchTool(Tool):
         if not user_id:
             return {"success": True, "result": MailContext(), "error": None}
 
-        return {"success": True, "result": self.mail_service.search(user_id, query), "error": None}
+        vector = kwargs.get("query_vector")
+
+        return {"success": True, "result": self.mail_service.search(user_id, query, query_vector=vector), "error": None}
