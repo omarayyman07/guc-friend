@@ -347,6 +347,20 @@ RATE_LIMIT_MAIL_INGEST_PER_MINUTE = int(os.getenv("RATE_LIMIT_MAIL_INGEST_PER_MI
 MAIL_RELAY_TOKEN_SHA256 = os.getenv("MAIL_RELAY_TOKEN_SHA256", "").strip().lower()
 RATE_LIMIT_MAIL_IMPORT_PER_MINUTE = int(os.getenv("RATE_LIMIT_MAIL_IMPORT_PER_MINUTE", "3"))
 
+# ---- GUC sources: CMS, student portal, public website (2026-11-19) ----
+# See docs/superpowers/specs/2026-11-19-guc-sources-design.md.
+# GUC_MIN_RELEVANCE was calibrated with bge-small on chunks built from the
+# anonymised real CMS/portal pages (2026-11-19): six questions those pages
+# answer scored 0.751-0.852 (quiz 7, lecture 8, Saturday MATH 501 tutorial,
+# milestone 2 deadline, cancelled lecture, compensation lecture); six they
+# don't scored 0.460-0.659 (tuition refunds, GUC founder, bus subscription,
+# library hours...). 0.70 sits between; mail's keyword and course-code rules
+# still apply on top.
+GUC_MIN_RELEVANCE = float(os.getenv("GUC_MIN_RELEVANCE", "0.70"))
+GUC_TOP_K = int(os.getenv("GUC_TOP_K", "4"))
+GUC_STALE_DAYS = int(os.getenv("GUC_STALE_DAYS", "3"))
+SITE_INDEX_PATH = Path(os.getenv("SITE_INDEX_PATH") or BASE_DIR / "site_index.db")
+
 
 RAW_DATA_DIR.mkdir(parents=True, exist_ok=True)
 PROCESSED_DATA_DIR.mkdir(parents=True, exist_ok=True)

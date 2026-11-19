@@ -4,6 +4,8 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
+from ..personal_evidence import SourceHit
+
 MAX_EMAILS_PER_BATCH = 20
 MAX_BODY_CHARS = 50_000
 MAX_ATTACHMENT_CHARS = 100_000
@@ -34,3 +36,6 @@ class MailContext(BaseModel):
 
     context_text: str = ""
     citations: list[dict] = Field(default_factory=list)
+    # Scored, labelled chunks behind context_text, so email can be merged
+    # with CMS/portal/website hits under one budget (app/personal_evidence.py).
+    hits: list[SourceHit] = Field(default_factory=list)

@@ -17,6 +17,7 @@ import numpy as np
 from ..config import MAIL_CONTEXT_MAX_CHARS, MAIL_MIN_RELEVANCE, MAIL_SYNC_ALLOWED_EMAILS, MAIL_TOP_K
 from ..observability.logging import get_logger
 from .database import MailDatabase
+from ..personal_evidence import SourceHit
 from .models import IngestBatch, MailContext
 
 logger = get_logger("mail")
@@ -207,7 +208,7 @@ class MailService:
 
         return entry
 
-    def search(self, user_id: str, query: str) -> MailContext:
+    def search(self, user_id: str, query: str, query_vector=None) -> MailContext:
 
         try:
             rows, matrix = self._load(user_id)
@@ -215,7 +216,9 @@ class MailService:
             if not rows or not query.strip():
                 return MailContext()
 
-            query_vector = np.asarray(self._embedding_model.embed_query(query), dtype=np.float32)
+            if query_vector is None:
+                query_vector = self._embedding_model.embed_query(query)
+            query_vector = np.asarray(query_vector, dtype=np.float32)
             query_vector = query_vector / (np.linalg.norm(query_vector) or 1.0)
             scores = matrix @ query_vector
 
@@ -225,6 +228,7 @@ class MailService:
             blocks: list[str] = []
             citations: list[dict] = []
             cited_messages: set[str] = set()
+            hits: list[SourceHit] = []
             used_chars = 0
 
             for index in order:
@@ -256,21 +260,25 @@ class MailService:
                 blocks.append(block)
                 used_chars += len(block) + 2
 
+                citation = {
+                    "type": "email",
+                    "document": row["subject"] or "(no subject)",
+                    "sender": row["sender_name"],
+                    "received_at": row["received_at"],
+                    "page": None,
+                }
+
+                hits.append(SourceHit(
+                    score=float(scores[index]), label="Email", text=row["text"], citation=citation, source="email",
+                ))
+
                 if row["message_id"] not in cited_messages:
                     cited_messages.add(row["message_id"])
-                    citations.append(
-                        {
-                            "type": "email",
-                            "document": row["subject"] or "(no subject)",
-                            "sender": row["sender_name"],
-                            "received_at": row["received_at"],
-                            "page": None,
-                        }
-                    )
+                    citations.append(citation)
 
             logger.info("mail_search_completed", extra={"chunks": len(blocks), "messages": len(citations)})
 
-            return MailContext(context_text="\n\n".join(blocks), citations=citations)
+            return MailContext(context_text="\n\n".join(blocks), citations=citations, hits=hits)
 
         except Exception as error:
             logger.error("mail_search_failed", extra={"error_class": type(error).__name__})

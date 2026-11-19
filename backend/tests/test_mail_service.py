@@ -137,3 +137,27 @@ def test_is_allowed_empty_list_means_off(service, monkeypatch):
     monkeypatch.setattr("app.mail.service.MAIL_SYNC_ALLOWED_EMAILS", {"owner@example.com"})
     assert service.is_allowed("Owner@Example.com") is True
     assert service.is_allowed("someone@example.com") is False
+
+
+def test_mail_search_fills_hits_with_scores(service):
+    service.ingest("user-a", IngestBatch(emails=[QUIZ_EMAIL]))
+    context = service.search("user-a", "When is the CSEN 401 quiz 2?")
+    assert context.hits
+    top = context.hits[0]
+    assert top.source == "email" and 0 < top.score <= 1
+    assert "C7.301" in top.text
+    assert top.citation["document"] == "CSEN 401 Quiz 2 rescheduled"
+    assert top.label.startswith("Email")
+
+
+def test_mail_search_accepts_precomputed_vector(service, embedding_model):
+    service.ingest("user-a", IngestBatch(emails=[QUIZ_EMAIL]))
+    vector = embedding_model.embed_query("When is the CSEN 401 quiz 2?")
+
+    class NoQuery:
+        def embed_query(self, query):
+            raise AssertionError("embed_query must not be called when a vector is given")
+
+    service._embedding_model = NoQuery()
+    context = service.search("user-a", "When is the CSEN 401 quiz 2?", query_vector=vector)
+    assert "C7.301" in context.context_text
