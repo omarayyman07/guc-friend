@@ -127,3 +127,29 @@ def test_no_mail_no_guc_adds_no_personal_block(setup):
     body = ask("When is quiz 7 in theory of computation?", chats)
     assert PERSONAL_BLOCK_HEADER not in llm.calls[-1]["extra"]
     assert not any(source.get("type") in ("portal", "cms", "website", "email") for source in body["sources"])
+
+
+def _docs(*sizes):
+    return [{"text": "x" * size, "rerank_score": 1 - i / 10} for i, size in enumerate(sizes)]
+
+
+def test_make_room_drops_lowest_ranked_documents():
+    from app.ai.orchestrator import _make_room_for_personal
+
+    documents = _docs(1000, 1000, 1000, 1000, 1000)
+    kept = _make_room_for_personal(documents, personal_chars=2500, min_keep=3)
+    assert kept == documents[:3]  # 5000 -> at most 2500 chars of documents, never below 3 chunks
+
+
+def test_make_room_keeps_everything_without_personal_evidence():
+    from app.ai.orchestrator import _make_room_for_personal
+
+    documents = _docs(1000, 1000, 1000, 1000)
+    assert _make_room_for_personal(documents, personal_chars=0) == documents
+
+
+def test_make_room_never_goes_below_min_keep():
+    from app.ai.orchestrator import _make_room_for_personal
+
+    documents = _docs(1000, 1000, 1000, 1000)
+    assert len(_make_room_for_personal(documents, personal_chars=3000, min_keep=3)) == 3

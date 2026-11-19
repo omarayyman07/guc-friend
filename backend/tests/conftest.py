@@ -16,6 +16,7 @@ with more than one real user.
 """
 
 import os
+from pathlib import Path
 
 # Must run before `app.config`/`app.core.rate_limit` are imported by
 # anything (including other test modules that `from app.main import
@@ -31,6 +32,10 @@ os.environ.setdefault("RATE_LIMIT_AI_PER_MINUTE", "100000")
 os.environ.setdefault("RATE_LIMIT_API_PER_MINUTE", "100000")
 os.environ.setdefault("RATE_LIMIT_AUTH_PER_MINUTE", "100000")
 os.environ.setdefault("RATE_LIMIT_MAIL_IMPORT_PER_MINUTE", "100000")
+# The shipped public-website index (site_index.db) is real data built by
+# `manage.py crawl-site`; tests must not depend on whether it exists locally.
+# Tests that need website evidence build their own temp index.
+os.environ.setdefault("SITE_INDEX_PATH", str(Path(__file__).parent / "fixtures" / "no_site_index.db"))
 
 import pytest
 

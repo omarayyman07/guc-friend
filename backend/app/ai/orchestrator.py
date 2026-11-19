@@ -138,6 +138,28 @@ def _build_memory_guidance(memory_context: MemoryContext | None) -> str | None:
     return f"{memory_policy.MEMORY_BLOCK_HEADER}\n{memory_context.context_text}"
 
 
+PERSONAL_MIN_DOCUMENTS = 3
+
+
+def _make_room_for_personal(documents: list[dict], personal_chars: int, min_keep: int = PERSONAL_MIN_DOCUMENTS) -> list[dict]:
+    """
+    Keep the prompt the same size when the student's own evidence (email,
+    CMS, portal, website) is added: drop the lowest-ranked document chunks
+    until the documents shrink by about as much as the personal block adds,
+    never below min_keep chunks. Groq's tokens-per-minute cap -- not search
+    time -- is what makes answers slow, so extra sources must not grow it.
+    """
+
+    if personal_chars <= 0 or len(documents) <= min_keep:
+        return documents
+    total = sum(len(document.get("text") or "") for document in documents)
+    budget = total - personal_chars
+    kept = list(documents)
+    while len(kept) > min_keep and sum(len(d.get("text") or "") for d in kept) > budget:
+        kept.pop()
+    return kept
+
+
 def _build_mail_guidance(mail_context: MailContext | None) -> str | None:
     """The user's own email/CMS/portal + the GUC website, in their own labelled data block -- never mixed into document evidence."""
 
@@ -921,6 +943,7 @@ class Orchestrator:
             return self._save_and_finish(chat_id, RETRIEVAL_FAILURE_ANSWER, extraction_context=extraction_context)
 
         stage_times["retrieval_ms"] = round((time.monotonic() - retrieval_start) * 1000)
+        documents = _make_room_for_personal(documents, len(mail_context.context_text))
 
         logger.info(
             "retrieval_completed",
@@ -1221,6 +1244,7 @@ class Orchestrator:
             return
 
         stage_times["retrieval_ms"] = round((time.monotonic() - retrieval_start) * 1000)
+        documents = _make_room_for_personal(documents, len(mail_context.context_text))
 
         logger.info(
             "retrieval_completed",
